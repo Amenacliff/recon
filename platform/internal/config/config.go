@@ -8,6 +8,7 @@ type Config struct {
 	DatabaseURL   string
 	RedisURL      string
 	ExtractionURL string
+	AppBaseURL    string // the web app; password reset links point here
 }
 
 func Load() Config {
@@ -16,6 +17,7 @@ func Load() Config {
 		DatabaseURL:   env("DATABASE_URL", ""),
 		RedisURL:      env("REDIS_URL", ""),
 		ExtractionURL: env("EXTRACTION_URL", "http://localhost:8000"),
+		AppBaseURL:    env("APP_BASE_URL", "http://localhost:3000"),
 	}
 }
 
