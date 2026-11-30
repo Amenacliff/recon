@@ -1,0 +1,29 @@
+# env / secrets
+.env
+*.pem
+
+# Go
+/platform/bin/
+*.test
+*.out
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# data
+/data/
+evals/reports/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Terraform
+.terraform/
+*.tfstate*
