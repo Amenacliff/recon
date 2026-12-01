@@ -1,16 +1,20 @@
 import hashlib
 import os
+import time
 import uuid
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 
 from extraction.llm import LLMResult, Usage
 from extraction.schemas import ExtractionResult, ExtraField, Invoice, LineItem
+from recon.agent import AgentBusy
 from worker import queue
-from worker.handlers import Deps, PermanentJobError, handle_extract
+from worker.handlers import Deps, PermanentJobError, handle_extract, handle_reconcile
+from worker.heartbeat import Heartbeat
 from worker.queue import Job
 
 
@@ -94,7 +98,8 @@ def test_requeue_stale(conn, document):
     queue.claim(conn)
     assert queue.requeue_stale(conn) == 0, "a fresh lock is not stale"
 
-    conn.execute("UPDATE jobs SET locked_at = now() - interval '1 hour'")
+    conn.execute("UPDATE jobs SET locked_at = now() - interval '1 hour', "
+                 "heartbeat_at = now() - interval '1 hour'")
     assert queue.requeue_stale(conn) == 1
     assert status(conn, doc_id)[:3] == ("queued", 1, "uploaded")
 
@@ -198,3 +203,180 @@ def test_release_does_not_count_the_attempt(conn, document):
     queue.release(conn, job)
     assert status(conn, doc_id)[:4] == ("queued", 0, "uploaded", False)
     assert queue.claim(conn).attempts == 1
+
+
+# --- reconcile jobs ---------------------------------------------------------
+
+
+def user_of(conn, doc_id):
+    return conn.execute("SELECT user_id::text FROM documents WHERE id = %s",
+                        (doc_id,)).fetchone()[0]
+
+
+def reconcile_jobs(conn, user_id):
+    return conn.execute(
+        """SELECT status, run_after - now() > interval '30 seconds' FROM jobs
+           WHERE kind = 'reconcile' AND user_id = %s ORDER BY created_at""",
+        (user_id,)).fetchall()
+
+
+@needs_db
+def test_schedule_reconcile_waits_for_quiet_then_caps(conn, document):
+    user_id = user_of(conn, document[0])
+    queue.schedule_reconcile(conn, user_id)
+    queue.schedule_reconcile(conn, user_id)  # another upload: same job, pushed back
+    assert reconcile_jobs(conn, user_id) == [("queued", True)]
+
+    # Uploads that never stop can't delay it past the cap.
+    conn.execute("UPDATE jobs SET created_at = now() - interval '1 hour' "
+                 "WHERE kind = 'reconcile'")
+    queue.schedule_reconcile(conn, user_id)
+    assert reconcile_jobs(conn, user_id) == [("queued", False)]
+
+
+@needs_db
+def test_reconcile_job_is_claimed_without_a_document(conn, document):
+    doc_id, _ = document
+    user_id = user_of(conn, doc_id)
+    conn.execute("DELETE FROM jobs")
+    queue.schedule_reconcile(conn, user_id)
+    conn.execute("UPDATE jobs SET run_after = now()")
+    job = queue.claim(conn)
+    assert (job.kind, job.user_id, job.document_id, job.max_attempts) == (
+        "reconcile", user_id, None, 3)
+    queue.complete(conn, job)
+    assert conn.execute("SELECT status FROM documents WHERE id = %s",
+                        (doc_id,)).fetchone()[0] == "uploaded"  # untouched
+
+
+@needs_db
+def test_extraction_schedules_a_reconcile(conn, document):
+    doc_id, content = document
+    handle_extract(conn, Deps(FakeStorage(content), FakeExtractor()), job_for(doc_id))
+    assert reconcile_jobs(conn, user_of(conn, doc_id)) == [("queued", True)]
+
+
+class FakeReconciler:
+    def __init__(self, error=None):
+        self.calls, self.error = [], error
+
+    def __call__(self, conn, user_id):
+        self.calls.append(user_id)
+        if self.error:
+            raise self.error
+        return SimpleNamespace(status="finished", latency_ms=1, usage=SimpleNamespace(
+            turns=1, tool_calls=1, input_tokens=1, output_tokens=1, cost_usd=None))
+
+
+def reconcile_job(user_id):
+    return Job(id="r", document_id=None, kind="reconcile", attempts=1, max_attempts=3,
+               user_id=user_id)
+
+
+def add_statement_line(conn, doc_id, user_id):
+    e = conn.execute("""INSERT INTO extractions (document_id, model, prompt_version)
+                        VALUES (%s, 'm', 'p') RETURNING id""", (doc_id,)).fetchone()[0]
+    conn.execute("""INSERT INTO transactions (extraction_id, user_id, txn_date, amount, direction)
+                    VALUES (%s, %s, '2026-03-01', 10, 'debit')""", (e, user_id))
+
+
+@needs_db
+def test_handle_reconcile(conn, document):
+    doc_id, _ = document
+    user_id = user_of(conn, doc_id)
+    fake = FakeReconciler()
+    deps = Deps(FakeStorage(b""), FakeExtractor(), reconcile=fake)
+
+    # The document's extract job is still queued: wait for it, don't run.
+    handle_reconcile(conn, deps, reconcile_job(user_id))
+    assert fake.calls == [] and reconcile_jobs(conn, user_id) == [("queued", True)]
+
+    # Extracted, but no statement lines: nothing to reconcile, no model call.
+    conn.execute("DELETE FROM jobs")
+    handle_reconcile(conn, deps, reconcile_job(user_id))
+    assert fake.calls == []
+
+    add_statement_line(conn, doc_id, user_id)
+    handle_reconcile(conn, deps, reconcile_job(user_id))
+    assert fake.calls == [user_id]
+
+
+@needs_db
+def test_handle_reconcile_when_busy_reschedules(conn, document):
+    doc_id, _ = document
+    user_id = user_of(conn, doc_id)
+    conn.execute("DELETE FROM jobs")
+    add_statement_line(conn, doc_id, user_id)
+    deps = Deps(FakeStorage(b""), FakeExtractor(), reconcile=FakeReconciler(AgentBusy("x")))
+    handle_reconcile(conn, deps, reconcile_job(user_id))
+    assert reconcile_jobs(conn, user_id) == [("queued", True)]
+
+
+
+# --- liveness ---------------------------------------------------------------
+
+
+def quiet_for(conn, minutes):
+    conn.execute("UPDATE jobs SET locked_at = now() - interval '2 hours', "
+                 "heartbeat_at = now() - make_interval(mins => %s) WHERE status = 'running'",
+                 (minutes,))
+
+
+@needs_db
+def test_a_job_with_a_heartbeat_is_never_stale(conn, document):
+    queue.claim(conn)
+    quiet_for(conn, 1)  # running for 2 hours, but alive a minute ago
+    assert queue.requeue_stale(conn) == 0
+
+
+@needs_db
+def test_reconcile_jobs_get_a_longer_limit(conn, document):
+    user_id = user_of(conn, document[0])
+    conn.execute("DELETE FROM jobs")
+    queue.schedule_reconcile(conn, user_id)
+    conn.execute("UPDATE jobs SET run_after = now()")
+    queue.claim(conn)
+    quiet_for(conn, 15)  # would be stale for an extract job (10 min)
+    assert queue.requeue_stale(conn) == 0
+    quiet_for(conn, 31)
+    assert queue.requeue_stale(conn) == 1
+
+
+@needs_db
+def test_a_worker_that_lost_its_job_cannot_finish_it(conn, document):
+    old = queue.claim(conn)
+    quiet_for(conn, 60)
+    queue.requeue_stale(conn)
+    new = queue.claim(conn)  # another worker takes it over
+    assert new.attempts == 2
+
+    assert queue.complete(conn, old) is False
+    assert queue.heartbeat(conn, old) is False
+    assert queue.fail(conn, old, "late") is True  # (would retry) but changes nothing
+    assert status(conn, document[0])[:2] == ("running", 2)
+    assert queue.complete(conn, new) is True
+
+
+@needs_db
+def test_failed_reconcile_job_gives_way_to_a_newer_one(conn, document):
+    user_id = user_of(conn, document[0])
+    conn.execute("DELETE FROM jobs")
+    queue.schedule_reconcile(conn, user_id)
+    conn.execute("UPDATE jobs SET run_after = now()")
+    running = queue.claim(conn)
+    queue.schedule_reconcile(conn, user_id)  # a document finished meanwhile
+
+    assert queue.fail(conn, running, "openai timeout") is False  # no unique-index error
+    rows = conn.execute("SELECT status, last_error FROM jobs WHERE kind = 'reconcile' "
+                        "ORDER BY created_at").fetchall()
+    assert rows[0][0] == "done" and "superseded" in rows[0][1]
+    assert rows[1] == ("queued", None)
+
+
+@needs_db
+def test_heartbeat_thread_keeps_the_job_fresh(conn, document):
+    job = queue.claim(conn)
+    quiet_for(conn, 60)
+    with Heartbeat(os.environ["TEST_DATABASE_URL"], job, every=0.05):
+        time.sleep(0.3)
+    assert queue.requeue_stale(conn) == 0

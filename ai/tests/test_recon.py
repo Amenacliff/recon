@@ -1,0 +1,237 @@
+"""The reconciliation agent's tools (its guardrails) and its loop, driven by a
+scripted fake model. Needs a throwaway, migrated Postgres in TEST_DATABASE_URL."""
+
+import json
+import os
+import uuid
+from decimal import Decimal
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+
+from recon.agent import AgentBusy, run_agent
+from recon.tools import SCHEMAS, Tools, open_items
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
+
+
+def test_schemas_are_strict():
+    for s in SCHEMAS:
+        p = s["parameters"]
+        assert s["strict"] and p["additionalProperties"] is False
+        assert set(p["required"]) == set(p["properties"]), s["name"]
+
+
+@pytest.fixture
+def conn():
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as c:
+        yield c
+
+
+@pytest.fixture
+def books(conn):
+    """A user with a bank and a card statement, an invoice, its credit note and a
+    packing slip. Returns (user_id, ids by name)."""
+    user = conn.execute("INSERT INTO users (email, password_hash) VALUES (%s, 'x') "
+                        "RETURNING id::text", (f"recon-{uuid.uuid4()}@example.com",)).fetchone()[0]
+    ids = {}
+
+    def doc(name, data, total=None, ref=None):
+        d = conn.execute(
+            """INSERT INTO documents (user_id, storage_key, original_filename, content_hash)
+               VALUES (%s, %s, %s, %s) RETURNING id::text""",
+            (user, f"k/{name}", name, uuid.uuid4().hex)).fetchone()[0]
+        e = conn.execute(
+            """INSERT INTO extractions (document_id, model, prompt_version, vendor_name,
+                   total_amount, currency, reference_no, data)
+               VALUES (%s, 'm', 'p', %s, %s, 'USD', %s, %s) RETURNING id::text""",
+            (d, data.get("vendor_name"), total, ref, json.dumps(data))).fetchone()[0]
+        ids[name] = d
+        return e
+
+    def line(extraction, name, amount, direction, narration):
+        ids[name] = conn.execute(
+            """INSERT INTO transactions (extraction_id, user_id, txn_date, amount, direction,
+                   narration) VALUES (%s, %s, '2026-03-10', %s, %s, %s) RETURNING id::text""",
+            (extraction, user, amount, direction, narration)).fetchone()[0]
+
+    bank = doc("bank", {"doc_type": "bank_statement"})
+    card = doc("card", {"doc_type": "card_statement"})
+    line(bank, "pay", "100", "debit", "ACME SUPPLIES")
+    line(bank, "fee", "5", "debit", "MONTHLY FEE")
+    line(bank, "to_card", "50", "debit", "VISA PAYMENT")
+    line(bank, "deposit", "900", "credit", "SQUARE DEPOSIT")
+    line(card, "card_in", "50", "credit", "PAYMENT THANK YOU")
+    doc("inv", {"doc_type": "invoice", "vendor_name": "Acme", "checks": []}, 120, "A-1")
+    doc("cn", {"doc_type": "credit_note", "vendor_name": "Acme", "applies_to_invoice": "A-1",
+               "checks": []}, 20, "CN-1")
+    doc("slip", {"doc_type": "unknown"})
+    yield user, ids
+    conn.execute("DELETE FROM users WHERE id = %s", (user,))
+
+
+def pay(tools, ids, allocations, kind="payment"):
+    return tools.call("record_match", {
+        "transaction_id": ids["pay"], "kind": kind, "allocations": allocations,
+        "related_transaction_id": None, "confidence": 0.9, "reason": "test"})
+
+
+def alloc(doc, amount, applies_to=None):
+    return {"document_id": doc, "amount": amount, "applies_to_invoice_id": applies_to}
+
+
+def test_payment_must_match_what_is_owed(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert "has 120" in pay(tools, ids, [alloc(ids["inv"], 100)])["error"]
+    # With the credit note applied in the same call, 100 settles it.
+    out = pay(tools, ids, [alloc(ids["inv"], 100), alloc(ids["cn"], 20, ids["inv"])])
+    assert out == {"ok": True, "open_balances_now": {ids["inv"]: "0.0000", ids["cn"]: "0.0000"}}
+    assert open_items(conn, user) == []
+    # Recording the same line again replaces it (idempotent), not doubles it.
+    assert pay(tools, ids, [alloc(ids["inv"], 100), alloc(ids["cn"], 20, ids["inv"])])["ok"]
+    assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
+                        (user,)).fetchone()[0] == 2
+
+
+def test_partial_payment_leaves_balance_open(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert pay(tools, ids, [alloc(ids["inv"], 100)], kind="partial_payment")["ok"]
+    [item] = open_items(conn, user)
+    assert item["open_balance"] == Decimal("20.0000")
+
+
+def test_guardrails(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert "not a financial document" not in str(pay(tools, ids, [alloc(ids["slip"], 100)]))
+    assert "only invoices and receipts" in pay(tools, ids, [alloc(ids["slip"], 100)])["error"]
+    assert "takes no documents" in pay(tools, ids, [alloc(ids["inv"], 100)], "bank_fee")["error"]
+    assert "no statement line" in tools.call("record_match", {
+        "transaction_id": str(uuid.uuid4()), "kind": "bank_fee", "allocations": [],
+        "related_transaction_id": None, "confidence": 0.9, "reason": "x"})["error"]
+    deposit = tools.call("record_match", {
+        "transaction_id": ids["deposit"], "kind": "payment",
+        "allocations": [alloc(ids["inv"], 120)], "related_transaction_id": None,
+        "confidence": 0.9, "reason": "x"})
+    assert "money in can't pay" in deposit["error"]
+    assert "bad arguments" in tools.call("record_match", {"transaction_id": ids["pay"]})["error"]
+
+
+def test_confirmed_line_cannot_be_overridden(conn, books):
+    user, ids = books
+    conn.execute("""INSERT INTO matches (user_id, transaction_id, kind, method, reason, status)
+                    VALUES (%s, %s, 'missing_document', 'manual', 'checked', 'confirmed')""",
+                 (user, ids["pay"]))
+    assert "confirmed" in pay(Tools(conn, user), ids, [alloc(ids["inv"], 120)])["error"]
+
+
+def test_transfer_pairs_both_lines(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    args = {"transaction_id": ids["to_card"], "kind": "transfer", "allocations": [],
+            "confidence": 0.9, "reason": "card bill"}
+    assert "related_transaction_id" in tools.call(
+        "record_match", {**args, "related_transaction_id": ids["fee"]})["error"]
+    assert tools.call("record_match", {**args, "related_transaction_id": ids["card_in"]})["ok"]
+    unresolved = tools.call("list_statement_lines", {"only_unresolved": True})
+    assert {x["id"] for x in unresolved["lines"]} == {ids["pay"], ids["fee"], ids["deposit"]}
+
+
+# --- the loop, with a scripted model --------------------------------------
+
+
+class Item(SimpleNamespace):
+    def model_dump(self, **_):
+        return dict(vars(self))
+
+
+def call(name, **args):
+    return Item(type="function_call", name=name, arguments=json.dumps(args),
+                call_id=f"c-{uuid.uuid4().hex[:6]}")
+
+
+class ScriptedModel:
+    """Plays back one list of tool calls per turn and records what it was sent."""
+
+    def __init__(self, turns):
+        self.turns = list(turns)
+        self.sent = []
+        self.responses = self
+
+    def create(self, **kw):
+        self.sent.append(kw["input"][:])
+        output = self.turns.pop(0)
+        return SimpleNamespace(output=output, output_text="",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
+
+
+def no_doc(txn, kind, related=None):
+    return call("record_match", transaction_id=txn, kind=kind, allocations=[],
+                related_transaction_id=related, confidence=0.9, reason=kind)
+
+
+def test_agent_loop_records_and_finishes(conn, books):
+    user, ids = books
+    model = ScriptedModel([
+        [call("list_statement_lines", only_unresolved=True)],
+        [call("finish", summary="too early")],  # refused: lines still open
+        [call("record_match", transaction_id=ids["pay"], kind="payment",
+              allocations=[alloc(ids["inv"], 100), alloc(ids["cn"], 20, ids["inv"])],
+              related_transaction_id=None, confidence=0.95, reason="A-1 less CN-1"),
+         no_doc(ids["fee"], "bank_fee"), no_doc(ids["deposit"], "income"),
+         no_doc(ids["to_card"], "transfer", ids["card_in"])],
+        [call("finish", summary="all done")],
+    ])
+    r = run_agent(conn, user, model="gpt-6-luna", client=model)
+
+    assert (r.status, r.summary, r.usage.turns, r.usage.tool_calls) == (
+        "finished", "all done", 4, 7)
+    assert (r.usage.input_tokens, r.usage.output_tokens) == (4000, 400)
+    assert r.usage.cost_usd == Decimal("0.0006")
+    # The refused finish came back to the model as an error it could act on.
+    assert "still have nothing recorded" in model.sent[2][-1]["output"]
+    kinds = conn.execute("SELECT kind, run_id IS NOT NULL FROM matches WHERE user_id = %s "
+                         "ORDER BY kind", (user,)).fetchall()
+    assert kinds == [("bank_fee", True), ("credit_applied", True), ("income", True),
+                     ("payment", True), ("transfer", True), ("transfer", True)]
+    assert conn.execute("SELECT status, turns, cost_usd FROM recon_runs WHERE id = %s",
+                        (r.run_id,)).fetchone() == ("finished", 4, Decimal("0.000600"))
+
+
+def test_agent_stops_at_turn_limit_and_new_run_starts_fresh(conn, books, monkeypatch):
+    user, ids = books
+    monkeypatch.setattr("recon.agent.MAX_TURNS", 2)
+    model = ScriptedModel([[no_doc(ids["fee"], "bank_fee")],
+                           [call("list_statement_lines", only_unresolved=True)]])
+    r = run_agent(conn, user, model="gpt-6-luna", client=model)
+    assert r.status == "gave_up"
+    assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
+                        (user,)).fetchone()[0] == 1  # kept what it decided
+
+    r = run_agent(conn, user, model="gpt-6-luna", client=ScriptedModel([[]]))
+    assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
+                        (user,)).fetchone()[0] == 0  # proposals cleared for a fresh run
+
+
+def test_one_run_per_user_at_a_time(conn, books):
+    user, _ = books
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(hashtext('recon:' || %s))", (user,))
+        with pytest.raises(AgentBusy):
+            run_agent(conn, user, model="m", client=ScriptedModel([]))
+
+
+class BrokenModel:
+    responses = SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(TimeoutError("slow")))
+
+
+def test_failed_run_is_recorded_then_raised(conn, books):
+    user, _ = books
+    with pytest.raises(TimeoutError):
+        run_agent(conn, user, model="gpt-6-luna", client=BrokenModel())
+    assert conn.execute("SELECT status, summary FROM recon_runs WHERE user_id = %s",
+                        (user,)).fetchone() == ("failed", "TimeoutError: slow")

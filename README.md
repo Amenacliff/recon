@@ -38,6 +38,21 @@ make test
 
 Or run the pieces locally: `make api` and `make worker` in two terminals.
 
+## How a document flows
+
+```
+POST /v1/documents → Supabase Storage + extract job
+  → worker extracts it (OpenAI, one call)        → extractions, line_items, transactions
+  → schedules a reconcile job for the user, 60s out (pushed back by each new
+    document, never more than 10 min), so a batch of uploads gives one run
+  → reconciliation agent works through the statement lines with its tools
+                                                  → matches (proposed), document_flags
+```
+
+- `make recon` runs the agent by hand; every run is logged in `recon_runs` with tokens and cost.
+- `make eval` scores extraction, `make eval-recon ARGS="--run"` scores reconciliation,
+  both against `evals/golden/`.
+
 ## Milestones
 
 - [ ] M0 Discovery · [ ] M1 Ingestion API · [ ] M2 Ship it early · [ ] M3 Extraction
