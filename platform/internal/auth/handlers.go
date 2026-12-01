@@ -142,11 +142,17 @@ func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 			writeAuthError(w, r, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+		next.ServeHTTP(w, r.WithContext(ContextWithUser(r.Context(), user)))
 	})
 }
 
 type userKey struct{}
+
+// ContextWithUser returns ctx carrying user. RequireAuth uses it; tests in
+// other packages use it to fake a logged-in user.
+func ContextWithUser(ctx context.Context, user User) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
 
 // UserFromContext returns the user RequireAuth attached to the request.
 func UserFromContext(ctx context.Context) (User, bool) {

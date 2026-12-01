@@ -1,0 +1,28 @@
+{
+  "doc_id": "D18",
+  "file": "18_invoice_oakline_accounting_OA-311.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Oakline Accounting",
+  "invoice_number": "OA-311",
+  "doc_date": "2026-03-01",
+  "due_date": "2026-03-15",
+  "currency": "USD",
+  "subtotal": "950.00",
+  "tax": "0",
+  "total": "950.00",
+  "line_items": [
+    {
+      "description": "Monthly bookkeeping - February close",
+      "quantity": 1,
+      "unit_price": "750.00",
+      "amount": "750.00"
+    },
+    {
+      "description": "Sales tax filing - Q4",
+      "quantity": 1,
+      "unit_price": "200.00",
+      "amount": "200.00"
+    }
+  ],
+  "notes": null
+}

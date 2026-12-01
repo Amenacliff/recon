@@ -1,0 +1,40 @@
+{
+  "doc_id": "D07",
+  "file": "07_invoice_roast_and_co_RC-2026-118.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Roast & Co. Coffee Roasters",
+  "invoice_number": "RC-2026-118",
+  "doc_date": "2026-03-03",
+  "due_date": "2026-04-02",
+  "currency": "USD",
+  "subtotal": "2484.00",
+  "tax": "0",
+  "total": "2484.00",
+  "line_items": [
+    {
+      "description": "House espresso blend, 5 lb bag",
+      "quantity": 30,
+      "unit_price": "52.00",
+      "amount": "1560.00"
+    },
+    {
+      "description": "Single origin Ethiopia, 5 lb",
+      "quantity": 8,
+      "unit_price": "68.00",
+      "amount": "544.00"
+    },
+    {
+      "description": "Decaf Colombia, 5 lb",
+      "quantity": 6,
+      "unit_price": "48.00",
+      "amount": "288.00"
+    },
+    {
+      "description": "Grinder service & calibration",
+      "quantity": 1,
+      "unit_price": "92.00",
+      "amount": "92.00"
+    }
+  ],
+  "notes": null
+}

@@ -30,14 +30,13 @@ Needs Go 1.27+, Python 3.12 + [uv](https://docs.astral.sh/uv/), Docker, and a
 make setup      # creates .env and installs dependencies
                 # → fill in DATABASE_URL and SUPABASE_* in .env
 make migrate    # create the tables in Supabase
-make up         # Redis, api, extraction
+make up         # api, worker, extraction
 curl localhost:8080/healthz
 curl localhost:8000/healthz
 make test
 ```
 
-`make infra` starts only Redis, so you can run `make api` and `make extraction`
-locally with hot reload.
+Or run the pieces locally: `make api` and `make worker` in two terminals.
 
 ## Milestones
 

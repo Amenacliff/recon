@@ -9,6 +9,10 @@ type Config struct {
 	RedisURL      string
 	ExtractionURL string
 	AppBaseURL    string // the web app; password reset links point here
+
+	SupabaseURL       string
+	SupabaseSecretKey string // sb_secret_... (or a legacy service_role JWT)
+	StorageBucket     string
 }
 
 func Load() Config {
@@ -18,6 +22,10 @@ func Load() Config {
 		RedisURL:      env("REDIS_URL", ""),
 		ExtractionURL: env("EXTRACTION_URL", "http://localhost:8000"),
 		AppBaseURL:    env("APP_BASE_URL", "http://localhost:3000"),
+
+		SupabaseURL:       env("SUPABASE_URL", ""),
+		SupabaseSecretKey: env("SUPABASE_SECRET_KEY", env("SUPABASE_SERVICE_ROLE_KEY", "")),
+		StorageBucket:     env("SUPABASE_STORAGE_BUCKET", "documents"),
 	}
 }
 

@@ -1,0 +1,33 @@
+{
+  "doc_id": "D22",
+  "file": "22_receipt_corner_hardware_0309.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "Corner Hardware",
+  "doc_date": "2026-03-09",
+  "currency": "USD",
+  "subtotal": "38.47",
+  "tax": "0.00",
+  "tip": null,
+  "total": "38.47",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Faucet cartridge",
+      "quantity": 1,
+      "unit_price": "24.98",
+      "amount": "24.98"
+    },
+    {
+      "description": "Plumber tape",
+      "quantity": 2,
+      "unit_price": "2.49",
+      "amount": "4.98"
+    },
+    {
+      "description": "Hex key set",
+      "quantity": 1,
+      "unit_price": "8.51",
+      "amount": "8.51"
+    }
+  ]
+}

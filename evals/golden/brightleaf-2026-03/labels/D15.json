@@ -1,0 +1,41 @@
+{
+  "doc_id": "D15",
+  "file": "15_invoice_harbor_packaging_HP-14420.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Harbor Packaging Inc.",
+  "invoice_number": "HP-14420",
+  "doc_date": "2026-03-06",
+  "due_date": "2026-03-21",
+  "currency": "USD",
+  "subtotal": "708.00",
+  "tax": "0",
+  "total": "763.00",
+  "line_items": [
+    {
+      "description": "Kraft takeaway boxes, 500ct",
+      "quantity": 4,
+      "unit_price": "62.00",
+      "amount": "248.00"
+    },
+    {
+      "description": "Hot cups 12 oz, 1000ct",
+      "quantity": 3,
+      "unit_price": "84.00",
+      "amount": "252.00"
+    },
+    {
+      "description": "Cup lids, 1000ct",
+      "quantity": 3,
+      "unit_price": "38.00",
+      "amount": "114.00"
+    },
+    {
+      "description": "Paper bags, 500ct",
+      "quantity": 2,
+      "unit_price": "47.00",
+      "amount": "94.00"
+    }
+  ],
+  "notes": null,
+  "validation_issue": "line items + tax = 708.00, printed total = 763.00"
+}

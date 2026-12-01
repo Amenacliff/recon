@@ -1,0 +1,21 @@
+{
+  "doc_id": "D24",
+  "file": "24_receipt_quickfuel_0314.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "QuickFuel Station 18",
+  "doc_date": "2026-03-14",
+  "currency": "USD",
+  "subtotal": "52.10",
+  "tax": "0.00",
+  "tip": null,
+  "total": "52.10",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Regular unleaded 13.214 gal @ 3.943",
+      "quantity": 1,
+      "unit_price": "52.10",
+      "amount": "52.10"
+    }
+  ]
+}

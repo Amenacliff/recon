@@ -1,0 +1,39 @@
+{
+  "doc_id": "D28",
+  "file": "28_receipt_bulkmart_0328.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "BulkMart #412",
+  "doc_date": "2026-03-28",
+  "currency": "USD",
+  "subtotal": "189.33",
+  "tax": "0.00",
+  "tip": null,
+  "total": "189.33",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Sugar 25 lb",
+      "quantity": 1,
+      "unit_price": "18.99",
+      "amount": "18.99"
+    },
+    {
+      "description": "Paper towels 12pk",
+      "quantity": 2,
+      "unit_price": "22.49",
+      "amount": "44.98"
+    },
+    {
+      "description": "Cold brew filters 100ct",
+      "quantity": 2,
+      "unit_price": "34.95",
+      "amount": "69.90"
+    },
+    {
+      "description": "Trash bags 100ct",
+      "quantity": 2,
+      "unit_price": "27.73",
+      "amount": "55.46"
+    }
+  ]
+}

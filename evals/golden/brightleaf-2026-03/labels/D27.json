@@ -1,0 +1,27 @@
+{
+  "doc_id": "D27",
+  "file": "27_receipt_printhub_0323.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "PrintHub",
+  "doc_date": "2026-03-23",
+  "currency": "USD",
+  "subtotal": "145.00",
+  "tax": "0.00",
+  "tip": null,
+  "total": "145.00",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Menu boards A1, laminated",
+      "quantity": 3,
+      "unit_price": "35.00",
+      "amount": "105.00"
+    },
+    {
+      "description": "Flyers 500ct",
+      "quantity": 1,
+      "unit_price": "40.00",
+      "amount": "40.00"
+    }
+  ]
+}

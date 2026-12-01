@@ -1,0 +1,46 @@
+{
+  "doc_id": "D01",
+  "file": "01_invoice_greenfield_GF-1041.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Greenfield Produce Co.",
+  "invoice_number": "GF-1041",
+  "doc_date": "2026-03-02",
+  "due_date": "2026-03-17",
+  "currency": "USD",
+  "subtotal": "1363.50",
+  "tax": "0",
+  "total": "1363.50",
+  "line_items": [
+    {
+      "description": "Organic spinach, 5 lb case",
+      "quantity": 12,
+      "unit_price": "18.50",
+      "amount": "222.00"
+    },
+    {
+      "description": "Heirloom tomatoes, 10 lb",
+      "quantity": 8,
+      "unit_price": "32.00",
+      "amount": "256.00"
+    },
+    {
+      "description": "Avocados, Hass 48ct",
+      "quantity": 6,
+      "unit_price": "54.75",
+      "amount": "328.50"
+    },
+    {
+      "description": "Lemons, 115ct case",
+      "quantity": 4,
+      "unit_price": "41.00",
+      "amount": "164.00"
+    },
+    {
+      "description": "Free-range eggs, 15 dozen",
+      "quantity": 10,
+      "unit_price": "39.30",
+      "amount": "393.00"
+    }
+  ],
+  "notes": null
+}

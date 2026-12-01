@@ -1,0 +1,34 @@
+{
+  "doc_id": "D08",
+  "file": "08_invoice_evergreen_linen_EL-7781.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Evergreen Linen Service",
+  "invoice_number": "EL-7781",
+  "doc_date": "2026-03-05",
+  "due_date": "2026-03-20",
+  "currency": "USD",
+  "subtotal": "184.40",
+  "tax": "0",
+  "total": "184.40",
+  "line_items": [
+    {
+      "description": "Kitchen towels, weekly rental",
+      "quantity": 4,
+      "unit_price": "18.60",
+      "amount": "74.40"
+    },
+    {
+      "description": "Aprons, weekly rental",
+      "quantity": 4,
+      "unit_price": "12.00",
+      "amount": "48.00"
+    },
+    {
+      "description": "Floor mats exchange",
+      "quantity": 2,
+      "unit_price": "31.00",
+      "amount": "62.00"
+    }
+  ],
+  "notes": null
+}

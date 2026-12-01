@@ -6,7 +6,7 @@ COMPOSE := docker compose -f infra/docker-compose.yml --env-file .env
 GOOSE   := cd platform && go tool goose -dir migrations postgres "$(DATABASE_URL)"
 
 help: ## List targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' Makefile | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
 setup: ## First-time setup: .env + deps
 	@test -f .env || cp .env.example .env
@@ -16,9 +16,6 @@ setup: ## First-time setup: .env + deps
 up: ## Start the whole stack in Docker
 	$(COMPOSE) up -d --build
 
-infra: ## Start only Redis (run services locally; DB is Supabase)
-	$(COMPOSE) up -d redis
-
 down: ## Stop the stack
 	$(COMPOSE) down
 
@@ -27,6 +24,9 @@ logs: ## Tail logs
 
 api: ## Run the Go API locally
 	cd platform && go run ./cmd/api
+
+worker: ## Run the background job worker locally
+	cd ai && uv run python -m worker
 
 extraction: ## Run the Python extraction service locally
 	cd ai && uv run uvicorn extraction.main:app --reload --port 8000
@@ -54,5 +54,5 @@ test-py:
 lint: ## Lint Python
 	cd ai && uv run ruff check .
 
-eval: ## Run the eval suite (built in M4)
-	@echo "evals not built yet — see M4"
+eval: ## Score extractions against the labelled set: make eval ARGS="--prompt extract-v1"
+	uv run --project ai python evals/run_eval.py $(ARGS)

@@ -1,0 +1,28 @@
+{
+  "doc_id": "D16",
+  "file": "16_invoice_summit_pest_SPC-2210.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Summit Pest Control",
+  "invoice_number": "SPC-2210",
+  "doc_date": "2026-03-12",
+  "due_date": "2026-03-27",
+  "currency": "USD",
+  "subtotal": "215.00",
+  "tax": "0",
+  "total": "215.00",
+  "line_items": [
+    {
+      "description": "Monthly service - kitchen & storage",
+      "quantity": 1,
+      "unit_price": "165.00",
+      "amount": "165.00"
+    },
+    {
+      "description": "Rodent station replacement",
+      "quantity": 2,
+      "unit_price": "25.00",
+      "amount": "50.00"
+    }
+  ],
+  "notes": null
+}

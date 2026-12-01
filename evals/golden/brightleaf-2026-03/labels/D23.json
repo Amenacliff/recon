@@ -1,0 +1,27 @@
+{
+  "doc_id": "D23",
+  "file": "23_receipt_riverside_office_0311.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "Riverside Office Supply",
+  "doc_date": "2026-03-11",
+  "currency": "USD",
+  "subtotal": "67.20",
+  "tax": "0.00",
+  "tip": null,
+  "total": "67.20",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Receipt paper rolls 50pk",
+      "quantity": 1,
+      "unit_price": "39.95",
+      "amount": "39.95"
+    },
+    {
+      "description": "Printer toner",
+      "quantity": 1,
+      "unit_price": "27.25",
+      "amount": "27.25"
+    }
+  ]
+}

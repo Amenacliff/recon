@@ -14,7 +14,9 @@ import (
 	"github.com/Amenacliff/recon/platform/internal/auth"
 	"github.com/Amenacliff/recon/platform/internal/config"
 	"github.com/Amenacliff/recon/platform/internal/db"
+	"github.com/Amenacliff/recon/platform/internal/documents"
 	"github.com/Amenacliff/recon/platform/internal/httpx"
+	"github.com/Amenacliff/recon/platform/internal/storage"
 )
 
 func main() {
@@ -28,6 +30,9 @@ func run() error {
 	cfg := config.Load()
 	if cfg.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is not set")
+	}
+	if cfg.SupabaseURL == "" || cfg.SupabaseSecretKey == "" {
+		return errors.New("SUPABASE_URL and SUPABASE_SECRET_KEY must be set")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,7 +52,12 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", httpx.Health)
 	authHandler.Register(mux)
-	// Next: /v1/documents routes, wrapped in authHandler.RequireAuth.
+
+	docSvc := documents.NewService(
+		documents.NewPGStore(pool),
+		storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseSecretKey, cfg.StorageBucket),
+	)
+	documents.NewHandler(docSvc).Register(mux, authHandler.RequireAuth)
 
 	srv := &http.Server{Addr: cfg.APIAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 

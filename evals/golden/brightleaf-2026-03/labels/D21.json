@@ -1,0 +1,45 @@
+{
+  "doc_id": "D21",
+  "file": "21_receipt_bulkmart_0307.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "BulkMart #412",
+  "doc_date": "2026-03-07",
+  "currency": "USD",
+  "subtotal": "231.37",
+  "tax": "0.00",
+  "tip": null,
+  "total": "231.37",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Sugar 25 lb",
+      "quantity": 2,
+      "unit_price": "18.99",
+      "amount": "37.98"
+    },
+    {
+      "description": "Paper towels 12pk",
+      "quantity": 3,
+      "unit_price": "22.49",
+      "amount": "67.47"
+    },
+    {
+      "description": "Dish soap 1 gal",
+      "quantity": 2,
+      "unit_price": "12.99",
+      "amount": "25.98"
+    },
+    {
+      "description": "Sparkling water 24pk",
+      "quantity": 4,
+      "unit_price": "9.99",
+      "amount": "39.96"
+    },
+    {
+      "description": "Napkins 3000ct",
+      "quantity": 2,
+      "unit_price": "29.99",
+      "amount": "59.98"
+    }
+  ]
+}

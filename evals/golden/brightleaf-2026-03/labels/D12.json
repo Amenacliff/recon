@@ -1,0 +1,28 @@
+{
+  "doc_id": "D12",
+  "file": "12_invoice_bluewave_BW-88213.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Bluewave Telecom",
+  "invoice_number": "BW-88213",
+  "doc_date": "2026-03-01",
+  "due_date": "2026-03-04",
+  "currency": "USD",
+  "subtotal": "129.99",
+  "tax": "0",
+  "total": "129.99",
+  "line_items": [
+    {
+      "description": "Business fiber 500 Mbps",
+      "quantity": 1,
+      "unit_price": "109.99",
+      "amount": "109.99"
+    },
+    {
+      "description": "Static IP address",
+      "quantity": 1,
+      "unit_price": "20.00",
+      "amount": "20.00"
+    }
+  ],
+  "notes": null
+}

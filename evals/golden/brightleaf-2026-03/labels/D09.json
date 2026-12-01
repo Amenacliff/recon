@@ -1,0 +1,28 @@
+{
+  "doc_id": "D09",
+  "file": "09_invoice_cleanpro_CP-0391.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "CleanPro Janitorial",
+  "invoice_number": "CP-0391",
+  "doc_date": "2026-03-01",
+  "due_date": "2026-03-15",
+  "currency": "USD",
+  "subtotal": "450.00",
+  "tax": "0",
+  "total": "450.00",
+  "line_items": [
+    {
+      "description": "Nightly cleaning - March",
+      "quantity": 1,
+      "unit_price": "380.00",
+      "amount": "380.00"
+    },
+    {
+      "description": "Deep clean, hood vents",
+      "quantity": 1,
+      "unit_price": "70.00",
+      "amount": "70.00"
+    }
+  ],
+  "notes": null
+}

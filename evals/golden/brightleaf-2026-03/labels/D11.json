@@ -1,0 +1,34 @@
+{
+  "doc_id": "D11",
+  "file": "11_invoice_kettle_steam_KS-5520.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Kettle & Steam Equipment",
+  "invoice_number": "KS-5520",
+  "doc_date": "2026-03-11",
+  "due_date": "2026-04-10",
+  "currency": "USD",
+  "subtotal": "3875.00",
+  "tax": "0",
+  "total": "3875.00",
+  "line_items": [
+    {
+      "description": "Two-group espresso machine (refurbished)",
+      "quantity": 1,
+      "unit_price": "3450.00",
+      "amount": "3450.00"
+    },
+    {
+      "description": "Installation & plumbing",
+      "quantity": 1,
+      "unit_price": "325.00",
+      "amount": "325.00"
+    },
+    {
+      "description": "Water filtration cartridge",
+      "quantity": 2,
+      "unit_price": "50.00",
+      "amount": "100.00"
+    }
+  ],
+  "notes": null
+}

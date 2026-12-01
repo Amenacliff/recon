@@ -1,0 +1,40 @@
+{
+  "doc_id": "D13",
+  "file": "13_bill_portland_general_electric.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Portland General Electric",
+  "invoice_number": "8841-2207-55",
+  "doc_date": "2026-03-08",
+  "due_date": "2026-03-23",
+  "currency": "USD",
+  "subtotal": "596.37",
+  "tax": "16.10",
+  "total": "612.47",
+  "line_items": [
+    {
+      "description": "Electricity - 4,212 kWh @ $0.1265",
+      "quantity": 1,
+      "unit_price": "532.82",
+      "amount": "532.82"
+    },
+    {
+      "description": "Basic service charge",
+      "quantity": 1,
+      "unit_price": "38.00",
+      "amount": "38.00"
+    },
+    {
+      "description": "Public purpose charge",
+      "quantity": 1,
+      "unit_price": "21.31",
+      "amount": "21.31"
+    },
+    {
+      "description": "Low income assistance",
+      "quantity": 1,
+      "unit_price": "4.24",
+      "amount": "4.24"
+    }
+  ],
+  "notes": null
+}

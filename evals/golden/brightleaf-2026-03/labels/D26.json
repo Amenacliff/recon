@@ -1,0 +1,21 @@
+{
+  "doc_id": "D26",
+  "file": "26_receipt_nolas_kitchen_0321.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "Nola's Kitchen",
+  "doc_date": "2026-03-21",
+  "currency": "USD",
+  "subtotal": "84.00",
+  "tax": "0.00",
+  "tip": "16.00",
+  "total": "100.00",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Staff dinner - party of 5",
+      "quantity": 1,
+      "unit_price": "84.00",
+      "amount": "84.00"
+    }
+  ]
+}

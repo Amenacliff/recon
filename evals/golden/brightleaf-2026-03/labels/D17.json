@@ -1,0 +1,19 @@
+{
+  "doc_id": "D17",
+  "file": "17_credit_note_summit_pest_CN-0044.pdf",
+  "doc_type": "credit_note",
+  "vendor_name": "Summit Pest Control",
+  "credit_note_number": "CN-0044",
+  "doc_date": "2026-03-20",
+  "applies_to_invoice": "SPC-2210",
+  "currency": "USD",
+  "total": "40.00",
+  "line_items": [
+    {
+      "description": "Credit - missed March 19 service visit",
+      "quantity": 1,
+      "unit_price": "40.00",
+      "amount": "40.00"
+    }
+  ]
+}

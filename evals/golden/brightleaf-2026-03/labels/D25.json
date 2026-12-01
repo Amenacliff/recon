@@ -1,0 +1,33 @@
+{
+  "doc_id": "D25",
+  "file": "25_receipt_daily_grind_market_0318.jpg",
+  "doc_type": "receipt",
+  "vendor_name": "Daily Grind Market",
+  "doc_date": "2026-03-18",
+  "currency": "USD",
+  "subtotal": "23.95",
+  "tax": "0.00",
+  "tip": null,
+  "total": "23.95",
+  "payment_method": "VISA ending 9912",
+  "line_items": [
+    {
+      "description": "Vanilla syrup 750ml",
+      "quantity": 1,
+      "unit_price": "11.99",
+      "amount": "11.99"
+    },
+    {
+      "description": "Cinnamon ground",
+      "quantity": 1,
+      "unit_price": "5.97",
+      "amount": "5.97"
+    },
+    {
+      "description": "Honey 32oz",
+      "quantity": 1,
+      "unit_price": "5.99",
+      "amount": "5.99"
+    }
+  ]
+}

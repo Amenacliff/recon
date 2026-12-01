@@ -1,26 +1,34 @@
 name: recon
 
-# Postgres and file storage live in Supabase; nothing to run locally for them.
-# DATABASE_URL and SUPABASE_* come from ../.env.
+# Postgres, file storage and the job queue (the jobs table) all live in
+# Supabase. DATABASE_URL and SUPABASE_* come from ../.env.
 
 services:
-  redis:
-    image: redis:7-alpine
-    ports: ["6379:6379"]
-
   api:
     build: { context: ../platform, args: { CMD: api } }
     environment:
       API_ADDR: ":8080"
       DATABASE_URL: ${DATABASE_URL}
       SUPABASE_URL: ${SUPABASE_URL}
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
       SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET}
-      REDIS_URL: redis://redis:6379/0
       EXTRACTION_URL: http://extraction:8000
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
     ports: ["8080:8080"]
-    depends_on: [redis]
+
+  # Picks jobs off the queue. Scale with: docker compose up --scale worker=3
+  worker:
+    build: { context: ../ai }
+    command: ["uv", "run", "--no-dev", "python", "-m", "worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}
+    stop_grace_period: 2m   # let the current job finish
 
   extraction:
     build: { context: ../ai }

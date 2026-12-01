@@ -1,0 +1,190 @@
+{
+  "doc_id": "D06",
+  "file": "06_invoice_pacific_dairy_PD-3329_multipage.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Pacific Dairy Supply",
+  "invoice_number": "PD-3329",
+  "doc_date": "2026-03-17",
+  "due_date": "2026-04-16",
+  "currency": "USD",
+  "subtotal": "408.30",
+  "tax": "0",
+  "total": "408.30",
+  "line_items": [
+    {
+      "description": "Whole milk, 1 gal - delivery 1",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 1",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 1",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 2",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 2",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 2",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 3",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 3",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 3",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 4",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 4",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 4",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 5",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 5",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 5",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 6",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 6",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 6",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 7",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 7",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 7",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 8",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 8",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 8",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Whole milk, 1 gal - delivery 9",
+      "quantity": 4,
+      "unit_price": "4.25",
+      "amount": "17.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz - delivery 9",
+      "quantity": 5,
+      "unit_price": "3.40",
+      "amount": "17.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal - delivery 9",
+      "quantity": 1,
+      "unit_price": "6.50",
+      "amount": "6.50"
+    },
+    {
+      "description": "Butter, unsalted 1 lb",
+      "quantity": 4,
+      "unit_price": "5.25",
+      "amount": "21.00"
+    },
+    {
+      "description": "Delivery surcharge",
+      "quantity": 1,
+      "unit_price": "22.80",
+      "amount": "22.80"
+    }
+  ],
+  "notes": null
+}

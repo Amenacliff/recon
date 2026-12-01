@@ -1,0 +1,40 @@
+{
+  "doc_id": "D05",
+  "file": "05_invoice_pacific_dairy_PD-3317.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Pacific Dairy Supply",
+  "invoice_number": "PD-3317",
+  "doc_date": "2026-03-10",
+  "due_date": "2026-04-09",
+  "currency": "USD",
+  "subtotal": "419.60",
+  "tax": "0",
+  "total": "419.60",
+  "line_items": [
+    {
+      "description": "Whole milk, 1 gal",
+      "quantity": 36,
+      "unit_price": "4.25",
+      "amount": "153.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz",
+      "quantity": 55,
+      "unit_price": "3.40",
+      "amount": "187.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal",
+      "quantity": 10,
+      "unit_price": "6.50",
+      "amount": "65.00"
+    },
+    {
+      "description": "Greek yogurt, 5 lb",
+      "quantity": 1,
+      "unit_price": "14.60",
+      "amount": "14.60"
+    }
+  ],
+  "notes": null
+}

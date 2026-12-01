@@ -1,0 +1,34 @@
+{
+  "doc_id": "D04",
+  "file": "04_invoice_pacific_dairy_PD-3301.pdf",
+  "doc_type": "invoice",
+  "vendor_name": "Pacific Dairy Supply",
+  "invoice_number": "PD-3301",
+  "doc_date": "2026-03-03",
+  "due_date": "2026-04-02",
+  "currency": "USD",
+  "subtotal": "452.00",
+  "tax": "0",
+  "total": "452.00",
+  "line_items": [
+    {
+      "description": "Whole milk, 1 gal",
+      "quantity": 40,
+      "unit_price": "4.25",
+      "amount": "170.00"
+    },
+    {
+      "description": "Oat milk barista, 32 oz",
+      "quantity": 60,
+      "unit_price": "3.40",
+      "amount": "204.00"
+    },
+    {
+      "description": "Heavy cream, 1/2 gal",
+      "quantity": 12,
+      "unit_price": "6.50",
+      "amount": "78.00"
+    }
+  ],
+  "notes": null
+}

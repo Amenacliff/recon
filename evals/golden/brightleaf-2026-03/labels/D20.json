@@ -1,0 +1,11 @@
+{
+  "doc_id": "D20",
+  "file": "20_packing_slip_harbor_packaging.pdf",
+  "doc_type": "unknown",
+  "vendor_name": "Harbor Packaging Inc.",
+  "reference": "PS-55102",
+  "doc_date": "2026-03-07",
+  "related_invoice": "HP-14420",
+  "total": null,
+  "note": "Packing slip / delivery note: no monetary amounts. Expected doc_type 'unknown' (or 'packing_slip' if you add the type)."
+}
