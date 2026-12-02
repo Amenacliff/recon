@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -447,5 +448,48 @@ func TestPGStoreFlags(t *testing.T) {
 	t.Cleanup(func() { f.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, other) })
 	if err := svc.DismissFlag(ctx, other, flag, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user: err = %v", err)
+	}
+}
+
+// The agent paired L3 with C1 as a transfer, then changed its mind about C1
+// (record a payment there), leaving L3's transfer pointing at C1.
+func TestPGStoreTransferTouchesOnlyTheMirror(t *testing.T) {
+	f := newFixture(t)
+	store := NewPGStore(f.pool)
+	ctx := context.Background()
+	f.pool.Exec(ctx, `DELETE FROM matches WHERE id = $1`, f.mc1)
+	f.match(t, f.c1, nil, nil, nil, "income", "")
+
+	if _, err := store.Confirm(ctx, f.user, []string{f.m3}); !errors.Is(err, ErrMatchesChanged) {
+		t.Errorf("confirm a transfer the partner no longer mirrors: err = %v", err)
+	}
+	if err := store.Reject(ctx, f.user, f.l3, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.statuses(t, f.c1); !eq(got, []string{"income:proposed:agent"}) {
+		t.Errorf("C1 = %v; its own proposal must be left alone", got)
+	}
+	if got := f.statuses(t, f.l3); !eq(got, []string{"transfer:rejected:agent"}) {
+		t.Errorf("L3 = %v", got)
+	}
+}
+
+func TestPGStoreManualMatchClearsTheMirror(t *testing.T) {
+	f := newFixture(t)
+	svc := NewService(NewPGStore(f.pool))
+	ctx := context.Background()
+
+	// Upper-case ids work too.
+	if err := svc.Match(ctx, f.user, strings.ToUpper(f.l3), ManualMatch{Kind: "bank_fee"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.statuses(t, f.c1); len(got) != 0 {
+		t.Errorf("C1 = %v; the proposed transfer pointing at L3 should be gone", got)
+	}
+	if got := f.statuses(t, f.l3); !eq(got, []string{"bank_fee:confirmed:manual"}) {
+		t.Errorf("L3 = %v", got)
+	}
+	if err := svc.Reject(ctx, f.user, strings.ToUpper(f.l4), ""); err != nil {
+		t.Errorf("reject with an upper-case id: %v", err)
 	}
 }

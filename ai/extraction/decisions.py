@@ -57,6 +57,14 @@ def detach(conn: psycopg.Connection, document_id: str) -> Saved:
     """Remove every match on this statement's lines (and on the other side of
     transfers recorded on other statements), returning a person's decisions
     among them."""
+    # Lock the lines (and transfer partners on other statements) as the review
+    # API and the agent do, so neither can add a match to a line mid-replacement.
+    conn.execute(
+        f"""SELECT 1 FROM transactions
+            WHERE id IN ({_DOC_LINES})
+               OR id IN (SELECT transaction_id FROM matches
+                         WHERE related_transaction_id IN ({_DOC_LINES}))
+            ORDER BY id FOR UPDATE""", {"doc": document_id})
     cols = ", ".join(_COLUMNS)
     cur = conn.execute(
         f"""DELETE FROM matches

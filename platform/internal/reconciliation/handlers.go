@@ -2,6 +2,7 @@ package reconciliation
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -129,12 +130,15 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-// decodeOptional is decode for bodies that may be left out entirely.
+// decodeOptional is decode for bodies that may be left out entirely (also
+// when sent chunked, without a Content-Length).
 func decodeOptional(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if r.ContentLength == 0 {
+	err := httpx.DecodeJSON(w, r, dst)
+	if err == nil || errors.Is(err, io.EOF) {
 		return true
 	}
-	return decode(w, r, dst)
+	httpx.WriteError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON: "+err.Error())
+	return false
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {

@@ -309,19 +309,24 @@ func (s *PGStore) Confirm(ctx context.Context, userID string, ids []string) (int
 		// Now that nobody else can change these lines: the ids must be exactly
 		// what is proposed on them (the person confirms what they saw).
 		rows, err = tx.Query(ctx,
-			`SELECT id::text, transaction_id::text FROM matches
+			`SELECT id::text, transaction_id::text, kind, related_transaction_id::text FROM matches
 			 WHERE user_id = $1 AND transaction_id = ANY($2::uuid[]) AND status = 'proposed'`,
 			userID, all)
 		if err != nil {
 			return err
 		}
-		proposed := map[string]string{}
+		type proposal struct {
+			line, kind string
+			related    *string
+		}
+		proposed := map[string]proposal{}
 		if _, err := collect(rows, func(r pgx.Rows) error {
-			var id, tid string
-			if err := r.Scan(&id, &tid); err != nil {
+			var id string
+			var p proposal
+			if err := r.Scan(&id, &p.line, &p.kind, &p.related); err != nil {
 				return err
 			}
-			proposed[id] = tid
+			proposed[id] = p
 			return nil
 		}); err != nil {
 			return err
@@ -333,16 +338,34 @@ func (s *PGStore) Confirm(ctx context.Context, userID string, ids []string) (int
 			}
 			wanted[id] = true
 		}
-		for id, tid := range proposed {
-			if given[tid] && !wanted[id] {
-				return ErrMatchesChanged // the line has a proposed match the person didn't see
+		toConfirm := []string{}
+		for id, p := range proposed {
+			if given[p.line] {
+				if !wanted[id] {
+					return ErrMatchesChanged // the line has a proposed match the person didn't see
+				}
+				toConfirm = append(toConfirm, id)
 			}
 		}
-
-		toConfirm := make([]string, 0, len(proposed))
-		for id := range proposed {
-			toConfirm = append(toConfirm, id)
+		// A transfer takes its other side along, but only the mirrored transfer
+		// row: anything else proposed on the partner line wasn't reviewed.
+		for id := range wanted {
+			p := proposed[id]
+			if p.kind != "transfer" || p.related == nil || given[*p.related] {
+				continue
+			}
+			mirror := ""
+			for mid, m := range proposed {
+				if m.line == *p.related && m.kind == "transfer" && m.related != nil && *m.related == p.line {
+					mirror = mid
+				}
+			}
+			if mirror == "" {
+				return ErrMatchesChanged // the partner line no longer agrees it's this transfer
+			}
+			toConfirm = append(toConfirm, mirror)
 		}
+
 		if _, err := tx.Exec(ctx,
 			`UPDATE matches SET status = 'confirmed', reviewed_at = now()
 			 WHERE id = ANY($1::uuid[])`, toConfirm); err != nil {
@@ -361,9 +384,9 @@ func (s *PGStore) Reject(ctx context.Context, userID, lineID, note string) error
 			return err
 		}
 		tag, err := tx.Exec(ctx,
-			`UPDATE matches SET status = 'rejected', note = nullif($3, ''), reviewed_at = now()
-			 WHERE user_id = $1 AND transaction_id = ANY($2::uuid[]) AND status = 'proposed'`,
-			userID, ids, note)
+			`UPDATE matches SET status = 'rejected', note = nullif($4, ''), reviewed_at = now()
+			 WHERE `+lineOrMirror+` AND status = 'proposed'`,
+			userID, lineID, ids[1:], note)
 		if err != nil {
 			return err
 		}
@@ -384,14 +407,14 @@ func (s *PGStore) Reset(ctx context.Context, userID, lineID string) error {
 		// matches and rejections are removed.
 		back, err := tx.Exec(ctx,
 			`UPDATE matches SET status = 'proposed', reviewed_at = NULL, note = NULL
-			 WHERE user_id = $1 AND transaction_id = ANY($2::uuid[])
-			   AND status = 'confirmed' AND method <> 'manual'`, userID, ids)
+			 WHERE `+lineOrMirror+` AND status = 'confirmed' AND method <> 'manual'`,
+			userID, lineID, ids[1:])
 		if err != nil {
 			return err
 		}
 		gone, err := tx.Exec(ctx,
-			`DELETE FROM matches WHERE user_id = $1 AND transaction_id = ANY($2::uuid[])
-			   AND (method = 'manual' OR status = 'rejected')`, userID, ids)
+			`DELETE FROM matches WHERE `+lineOrMirror+`
+			   AND (method = 'manual' OR status = 'rejected')`, userID, lineID, ids[1:])
 		if err != nil {
 			return err
 		}
@@ -402,8 +425,13 @@ func (s *PGStore) Reset(ctx context.Context, userID, lineID string) error {
 	})
 }
 
+// lineOrMirror selects the matches on line $2, plus the mirrored transfer rows
+// on its partner lines $3 (and nothing else there). $1 is the user.
+const lineOrMirror = `user_id = $1 AND (transaction_id = $2 OR (transaction_id = ANY($3::uuid[])
+	AND kind = 'transfer' AND related_transaction_id = $2))`
+
 // lineAndPartners locks the line and the other side of any transfer recorded
-// on it (matches selected by cond), and returns their ids.
+// on it (matches selected by cond), and returns their ids, the line first.
 func lineAndPartners(ctx context.Context, tx pgx.Tx, userID, lineID, cond string) ([]string, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT DISTINCT related_transaction_id::text FROM matches
@@ -429,6 +457,43 @@ func lineAndPartners(ctx context.Context, tx pgx.Tx, userID, lineID, cond string
 		return nil, ErrNotFound
 	}
 	return ids, nil
+}
+
+// lockWithMirrors locks the lines and every line holding a proposed transfer
+// that points at one of them (its mirrored row is about to be replaced).
+func lockWithMirrors(ctx context.Context, tx pgx.Tx, userID string, ids []string) error {
+	locked := map[string]bool{}
+	for {
+		rows, err := tx.Query(ctx,
+			`SELECT DISTINCT transaction_id::text FROM matches
+			 WHERE user_id = $1 AND status = 'proposed' AND kind = 'transfer'
+			   AND related_transaction_id = ANY($2::uuid[])`, userID, ids)
+		if err != nil {
+			return err
+		}
+		all := append([]string{}, ids...)
+		if _, err := collect(rows, func(r pgx.Rows) error {
+			var id string
+			err := r.Scan(&id)
+			all = append(all, id)
+			return err
+		}); err != nil {
+			return err
+		}
+		fresh := false
+		for _, id := range all {
+			fresh = fresh || !locked[id]
+		}
+		if !fresh {
+			return nil // nothing new appeared while we waited for the locks
+		}
+		if _, err := lockLines(ctx, tx, userID, all); err != nil {
+			return err
+		}
+		for _, id := range all {
+			locked[id] = true
+		}
+	}
 }
 
 // lockLines locks the user's statement lines (transactions rows) for the rest
@@ -471,6 +536,15 @@ var cent = big.NewRat(1, 100)
 // otherwise the person's judgment stands.
 func (s *PGStore) Match(ctx context.Context, userID, lineID string, m ManualMatch) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		ids := []string{lineID}
+		if m.Kind == "transfer" {
+			ids = append(ids, *m.RelatedTransactionID)
+		}
+		if err := lockWithMirrors(ctx, tx, userID, ids); err != nil {
+			return err
+		}
+		// Read the lines only now, under the locks, so a statement re-extracted
+		// meanwhile can't leave the match on a line that is no longer current.
 		_, lines, err := loadLines(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -479,16 +553,11 @@ func (s *PGStore) Match(ctx context.Context, userID, lineID string, m ManualMatc
 		if !ok {
 			return ErrNotFound
 		}
-		ids := []string{lineID}
 		if m.Kind == "transfer" {
-			other, ok := lines[*m.RelatedTransactionID]
+			other, ok := lines[ids[1]]
 			if !ok || other.Account == l.Account || other.TransactionID == lineID {
 				return invalid("a transfer needs related_transaction_id: the matching line on your other account")
 			}
-			ids = append(ids, other.TransactionID)
-		}
-		if _, err := lockLines(ctx, tx, userID, ids); err != nil {
-			return err
 		}
 		var confirmed bool
 		if err := tx.QueryRow(ctx,
@@ -500,11 +569,14 @@ func (s *PGStore) Match(ctx context.Context, userID, lineID string, m ManualMatc
 		if confirmed {
 			return ErrAlreadyConfirmed
 		}
-		// The person's match replaces what the agent proposed (rejections stay
-		// as history). Deleted first, so open balances don't count it.
+		// The person's match replaces what the agent proposed, including the
+		// mirrored row of a proposed transfer on another line (rejections stay as
+		// history). Deleted first, so open balances don't count it.
 		if _, err := tx.Exec(ctx,
-			`DELETE FROM matches WHERE user_id = $1 AND transaction_id = ANY($2::uuid[])
-			   AND status = 'proposed'`, userID, ids); err != nil {
+			`DELETE FROM matches WHERE user_id = $1 AND status = 'proposed'
+			   AND (transaction_id = ANY($2::uuid[])
+			        OR (kind = 'transfer' AND related_transaction_id = ANY($2::uuid[])))`,
+			userID, ids); err != nil {
 			return err
 		}
 

@@ -140,3 +140,29 @@ def test_reviewed_matches_survive_reextraction(conn, prompt):
         ]  # the proposal is gone (a new run will propose), and so is the vanished line's
     finally:
         conn.execute("DELETE FROM users WHERE id = %s", (user,))
+
+
+@db
+def test_reextraction_waits_for_a_locked_line(conn):
+    """A person (or the agent) holding a line's lock blocks re-extraction."""
+    user = conn.execute("INSERT INTO users (email, password_hash) VALUES (%s, 'x') "
+                        "RETURNING id::text", (f"dec-{uuid.uuid4()}@example.com",)).fetchone()[0]
+    try:
+        bank = conn.execute(
+            """INSERT INTO documents (user_id, storage_key, original_filename, content_hash)
+               VALUES (%s, 'k/b', 'b.pdf', %s) RETURNING id::text""",
+            (user, uuid.uuid4().hex)).fetchone()[0]
+        lines = [("2026-03-01", "ACME", 100, "debit")]
+        save(conn, user, bank, statement(*lines))
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as other:  # holds the lock
+            other.execute("SELECT 1 FROM transactions t JOIN extractions e "
+                          "ON e.id = t.extraction_id WHERE e.document_id = %s FOR UPDATE",
+                          (bank,))
+            conn.execute("SET lock_timeout = '200ms'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                # A new prompt version leaves the old lines in place, so only
+                # detach's own lock makes it wait.
+                save(conn, user, bank, statement(*lines), prompt="p2")
+            conn.execute("RESET lock_timeout")
+    finally:
+        conn.execute("DELETE FROM users WHERE id = %s", (user,))

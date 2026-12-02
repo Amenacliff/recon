@@ -82,7 +82,7 @@ func (s *Service) Confirm(ctx context.Context, userID string, matchIDs []string)
 		if !isUUID(id) {
 			return 0, invalid("%q is not a match id", id)
 		}
-		if id = strings.ToLower(id); !seen[id] {
+		if id = normID(id); !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)
 		}
@@ -90,7 +90,11 @@ func (s *Service) Confirm(ctx context.Context, userID string, matchIDs []string)
 	return s.store.Confirm(ctx, userID, ids)
 }
 
+// Ids are compared with Postgres's id::text, which is lower case.
+func normID(id string) string { return strings.ToLower(id) }
+
 func (s *Service) Reject(ctx context.Context, userID, lineID, note string) error {
+	lineID = normID(lineID)
 	if !isUUID(lineID) {
 		return ErrNotFound
 	}
@@ -102,6 +106,7 @@ func (s *Service) Reject(ctx context.Context, userID, lineID, note string) error
 }
 
 func (s *Service) Reset(ctx context.Context, userID, lineID string) error {
+	lineID = normID(lineID)
 	if !isUUID(lineID) {
 		return ErrNotFound
 	}
@@ -111,8 +116,21 @@ func (s *Service) Reset(ctx context.Context, userID, lineID string) error {
 // Match checks the shape of a manual match; the store checks it against the
 // data (the line, the documents, what is still owed).
 func (s *Service) Match(ctx context.Context, userID, lineID string, m ManualMatch) error {
+	lineID = normID(lineID)
 	if !isUUID(lineID) {
 		return ErrNotFound
+	}
+	allocations := make([]Allocation, len(m.Allocations))
+	for i, a := range m.Allocations {
+		a.DocumentID = normID(a.DocumentID)
+		if a.AppliesToInvoiceID != nil {
+			a.AppliesToInvoiceID = ptr(normID(*a.AppliesToInvoiceID))
+		}
+		allocations[i] = a
+	}
+	m.Allocations = allocations
+	if m.RelatedTransactionID != nil {
+		m.RelatedTransactionID = ptr(normID(*m.RelatedTransactionID))
 	}
 	note, err := cleanNote(m.Note)
 	if err != nil {
@@ -161,6 +179,7 @@ func (s *Service) Match(ctx context.Context, userID, lineID string, m ManualMatc
 }
 
 func (s *Service) DismissFlag(ctx context.Context, userID, flagID, note string) error {
+	flagID = normID(flagID)
 	if !isUUID(flagID) {
 		return ErrNotFound
 	}
@@ -172,6 +191,7 @@ func (s *Service) DismissFlag(ctx context.Context, userID, flagID, note string) 
 }
 
 func (s *Service) ReopenFlag(ctx context.Context, userID, flagID string) error {
+	flagID = normID(flagID)
 	if !isUUID(flagID) {
 		return ErrNotFound
 	}

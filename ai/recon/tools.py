@@ -194,22 +194,29 @@ class Tools:
         ids = [transaction_id] + ([related_transaction_id] if kind == "transfer" else [])
         with self.conn.transaction():
             # Lock the lines first, as the review API does, so a person's
-            # decision and this one can't interleave; then check for one.
-            self.conn.execute(
-                "SELECT 1 FROM transactions WHERE user_id = %s AND id = ANY(%s) "
-                "ORDER BY id FOR UPDATE", (self.user, ids))
+            # decision (or a re-extraction) and this one can't interleave; then
+            # check for one.
+            self._lock_with_mirrors(ids)
+            if not set(ids) <= self._lines().keys():
+                raise ToolError("that statement was just re-extracted; call "
+                                "list_statement_lines again for the current lines")
             for tid in ids:
                 if self._has_reviewed(tid):
                     raise ToolError("a person already confirmed this line"
                                     + (" (or its transfer partner)" if len(ids) > 1 else "")
                                     + "; leave it")
-            if kind in NO_DOC_KINDS and self._rejected_kind(transaction_id, kind):
-                raise ToolError(f"a person rejected {kind} for this line; see rejected_by_person "
+            if kind in NO_DOC_KINDS and self._rejected_kind(
+                    transaction_id, kind, related_transaction_id):
+                what = "this transfer pairing" if kind == "transfer" else f"{kind} for this line"
+                raise ToolError(f"a person rejected {what}; see rejected_by_person "
                                 "in list_statement_lines for their note")
-            # Replace what the agent said before about this line (idempotent).
+            # Replace what the agent said before about this line (idempotent),
+            # including the other side of a transfer it proposed earlier.
             self.conn.execute(
-                "DELETE FROM matches WHERE user_id = %s AND status = 'proposed' "
-                "AND transaction_id = ANY(%s)", (self.user, ids))
+                """DELETE FROM matches WHERE user_id = %(user)s AND status = 'proposed'
+                   AND (transaction_id = ANY(%(ids)s)
+                        OR (kind = 'transfer' AND related_transaction_id = ANY(%(ids)s)))""",
+                {"user": self.user, "ids": ids})
             rows = self._check_allocations(line, kind, pays, credits)
             if kind == "transfer":
                 rows = [(transaction_id, None, None, related_transaction_id, None),
@@ -345,7 +352,34 @@ class Tools:
             "SELECT 1 FROM matches WHERE user_id = %s AND transaction_id = %s "
             "AND status = 'confirmed'", (self.user, transaction_id)).fetchone())
 
-    def _rejected_kind(self, transaction_id: str, kind: str) -> bool:
+    def _lock_with_mirrors(self, ids: list[str]) -> None:
+        """Lock the lines, plus any line holding a proposed transfer that points
+        at them (its mirrored row is about to be replaced), in id order like the
+        review API. Repeats until no new line turns up while waiting."""
+        locked: set[str] = set()
+        while True:
+            mirrors = {r[0] for r in self.conn.execute(
+                """SELECT transaction_id::text FROM matches
+                   WHERE user_id = %s AND status = 'proposed' AND kind = 'transfer'
+                     AND related_transaction_id = ANY(%s)""", (self.user, ids))}
+            wanted = set(ids) | mirrors
+            if wanted <= locked:
+                return
+            self.conn.execute(
+                "SELECT 1 FROM transactions WHERE user_id = %s AND id = ANY(%s) "
+                "ORDER BY id FOR UPDATE", (self.user, sorted(wanted)))
+            locked |= wanted
+
+    def _rejected_kind(self, transaction_id: str, kind: str, related: str | None) -> bool:
+        """Did a person reject this kind for the line? For a transfer, only the
+        same pairing counts: the line may still be a transfer with another line."""
+        if kind == "transfer":
+            return bool(self.conn.execute(
+                """SELECT 1 FROM matches WHERE user_id = %s AND kind = 'transfer'
+                   AND status = 'rejected'
+                   AND ((transaction_id = %s AND related_transaction_id = %s)
+                        OR (transaction_id = %s AND related_transaction_id = %s))""",
+                (self.user, transaction_id, related, related, transaction_id)).fetchone())
         return bool(self.conn.execute(
             "SELECT 1 FROM matches WHERE user_id = %s AND transaction_id = %s "
             "AND kind = %s AND document_id IS NULL AND status = 'rejected'",

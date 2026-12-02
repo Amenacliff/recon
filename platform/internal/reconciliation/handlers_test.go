@@ -143,6 +143,14 @@ func TestRoutes(t *testing.T) {
 		{"match fee with docs", "POST", "/v1/reconciliation/lines/" + lineID + "/match",
 			`{"kind":"bank_fee","allocations":[{"document_id":"` + matchID + `","amount":1}]}`, nil, 422, ""},
 		{"match payment no docs", "POST", "/v1/reconciliation/lines/" + lineID + "/match", `{"kind":"payment"}`, nil, 422, ""},
+		{"match fraction", "POST", "/v1/reconciliation/lines/" + lineID + "/match",
+			`{"kind":"payment","allocations":[{"document_id":"` + matchID + `","amount":"1/3"}]}`, nil, 400, ""},
+		{"match too precise", "POST", "/v1/reconciliation/lines/" + lineID + "/match",
+			`{"kind":"payment","allocations":[{"document_id":"` + matchID + `","amount":0.00001}]}`, nil, 400, ""},
+		{"match exponent", "POST", "/v1/reconciliation/lines/" + lineID + "/match",
+			`{"kind":"payment","allocations":[{"document_id":"` + matchID + `","amount":1e3}]}`, nil, 400, ""},
+		{"reject bad json", "POST", "/v1/reconciliation/lines/" + lineID + "/reject", `{"note":`, nil, 400, ""},
+		{"reject upper-case id", "POST", "/v1/reconciliation/lines/" + strings.ToUpper(lineID) + "/reject", "", nil, 204, "reject:" + lineID},
 		{"match negative", "POST", "/v1/reconciliation/lines/" + lineID + "/match",
 			`{"kind":"payment","allocations":[{"document_id":"` + matchID + `","amount":-3}]}`, nil, 422, ""},
 		{"match transfer no partner", "POST", "/v1/reconciliation/lines/" + lineID + "/match", `{"kind":"transfer"}`, nil, 422, ""},
@@ -187,5 +195,19 @@ func TestUnauthenticated(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/reconciliation", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d", rec.Code)
+	}
+}
+
+func TestOptionalBodySentChunked(t *testing.T) {
+	store := &fakeStore{}
+	mux := http.NewServeMux()
+	NewHandler(NewService(store)).Register(mux, fakeAuth)
+	req := httptest.NewRequest("POST", "/v1/reconciliation/flags/"+matchID+"/dismiss", strings.NewReader(""))
+	req.ContentLength = -1 // unknown length, as with chunked transfer encoding
+	req.Header.Set("X-Test-User", "user-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || len(store.calls) != 1 {
+		t.Errorf("status = %d, calls = %v: %s", rec.Code, store.calls, rec.Body)
 	}
 }

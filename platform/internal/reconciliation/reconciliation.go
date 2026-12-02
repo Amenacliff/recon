@@ -14,7 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/big"
+	"regexp"
 	"time"
 )
 
@@ -29,7 +29,12 @@ func (a Amount) MarshalJSON() ([]byte, error) {
 	return []byte(a), nil
 }
 
-// UnmarshalJSON accepts a JSON number or a numeric string ("120.50").
+// plainDecimal is what fits the numeric(19,4) columns: no fractions like
+// "1/3", no exponents, at most 4 decimal places.
+var plainDecimal = regexp.MustCompile(`^-?\d{1,15}(\.\d{1,4})?$`)
+
+// UnmarshalJSON accepts a JSON number or a numeric string ("120.50") that
+// fits the database: up to 15 digits and 4 decimal places.
 func (a *Amount) UnmarshalJSON(b []byte) error {
 	s := string(b)
 	if s == "null" {
@@ -39,8 +44,8 @@ func (a *Amount) UnmarshalJSON(b []byte) error {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}
-	if _, ok := new(big.Rat).SetString(s); !ok {
-		return fmt.Errorf("%s is not a number", b)
+	if !plainDecimal.MatchString(s) {
+		return fmt.Errorf("%s is not an amount (a plain number with at most 4 decimal places)", b)
 	}
 	*a = Amount(s)
 	return nil
