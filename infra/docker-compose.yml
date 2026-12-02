@@ -28,6 +28,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}
+      RECON_MODEL: ${RECON_MODEL:-}
+      RECON_REASONING_EFFORT: ${RECON_REASONING_EFFORT:-medium}
     stop_grace_period: 2m   # let the current job finish
 
   extraction:

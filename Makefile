@@ -56,3 +56,9 @@ lint: ## Lint Python
 
 eval: ## Score extractions against the labelled set: make eval ARGS="--prompt extract-v1"
 	uv run --project ai python evals/run_eval.py $(ARGS)
+
+recon: ## Run the reconciliation agent (every user, or ARGS="--user <id>"); costs cents
+	cd ai && uv run python -m recon $(ARGS)
+
+eval-recon: ## Score reconciliation against the labelled set; ARGS="--run" runs the agent first
+	uv run --project ai python evals/run_recon_eval.py $(ARGS)
