@@ -141,6 +141,50 @@ def test_transfer_pairs_both_lines(conn, books):
     assert {x["id"] for x in unresolved["lines"]} == {ids["pay"], ids["fee"], ids["deposit"]}
 
 
+def fee(tools, ids, kind="bank_fee"):
+    return tools.call("record_match", {
+        "transaction_id": ids["fee"], "kind": kind, "allocations": [],
+        "related_transaction_id": None, "confidence": 0.9, "reason": "test"})
+
+
+def test_person_rejection_is_shown_and_respected(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert fee(tools, ids)["ok"]
+    conn.execute("UPDATE matches SET status = 'rejected', note = 'that is the card rental' "
+                 "WHERE transaction_id = %s", (ids["fee"],))
+
+    [line] = [x for x in tools.call("list_statement_lines", {"only_unresolved": True})["lines"]
+              if x["id"] == ids["fee"]]
+    assert line["recorded"] is None  # a rejection doesn't resolve the line
+    assert line["rejected_by_person"] == [
+        {"kind": "bank_fee", "document_id": None, "persons_note": "that is the card rental"}]
+
+    assert "rejected bank_fee" in fee(tools, ids)["error"]
+    assert fee(tools, ids, "missing_document")["ok"]  # something else is fine
+
+
+def test_dismissed_flag_survives_runs_and_is_not_readded(conn, books):
+    from recon.agent import _start_run
+
+    user, ids = books
+    tools = Tools(conn, user)
+    flag = {"document_id": ids["inv"], "kind": "duplicate_document", "detail": "looks like A-1",
+            "related_document_id": None}
+    assert tools.call("flag_document", flag)["ok"]
+    conn.execute("UPDATE document_flags SET status = 'dismissed', note = 'two real invoices' "
+                 "WHERE document_id = %s", (ids["inv"],))
+
+    _start_run(conn, user, "m")  # a new run clears open flags only
+    out = tools.call("flag_document", flag)
+    assert out == {"skipped": "a person already looked at this and dismissed it",
+                   "persons_note": "two real invoices"}
+    assert conn.execute("SELECT status FROM document_flags WHERE user_id = %s",
+                        (user,)).fetchall() == [("dismissed",)]
+    # ...and a dismissed duplicate_document flag no longer hides the invoice.
+    assert [i["id"] for i in open_items(conn, user)] == [ids["inv"]]
+
+
 # --- the loop, with a scripted model --------------------------------------
 
 

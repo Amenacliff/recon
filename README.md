@@ -49,6 +49,11 @@ POST /v1/documents → Supabase Storage + extract job
                                                   → matches (proposed), document_flags
 ```
 
+A person then reviews the agent's work (`/v1/reconciliation`): confirm lines (one or many),
+reject with a note the agent reads on its next run, match a line by hand, undo, and dismiss
+flags. Rejecting or undoing schedules another agent run. Confirmed decisions survive
+re-extracting a statement.
+
 - `make recon` runs the agent by hand; every run is logged in `recon_runs` with tokens and cost.
 - `make eval` scores extraction, `make eval-recon ARGS="--run"` scores reconciliation,
   both against `evals/golden/`.

@@ -28,9 +28,14 @@ class ToolError(Exception):
     """Shown to the agent as {"error": ...}."""
 
 
+# _DOCS and _LINES are also used by the review API (docsSQL and linesSQL in
+# platform/internal/reconciliation/pgstore.go), so the agent and the person
+# reviewing its work see the same lines and open balances. Change them together.
+
 # The latest extraction of each of the user's documents, with what is still
 # owed: total minus payments and credit notes applied (rejected matches and
-# duplicate payments don't count).
+# duplicate payments don't count). Flags are the open ones: a person may have
+# dismissed others.
 _DOCS = """
 WITH latest AS (
     SELECT DISTINCT ON (d.id) d.id AS doc_id, e.*
@@ -57,7 +62,7 @@ SELECT l.doc_id::text AS id, l.data->>'doc_type' AS type, l.vendor_name AS vendo
        l.data->>'applies_to_invoice' AS applies_to_invoice,
        l.data->'checks' AS checks, l.data AS data,
        (SELECT coalesce(array_agg(f.kind), '{}') FROM document_flags f
-         WHERE f.document_id = l.doc_id) AS flags
+         WHERE f.document_id = l.doc_id AND f.status = 'open') AS flags
 FROM latest l LEFT JOIN applied a ON a.doc = l.doc_id
 """
 
@@ -101,17 +106,25 @@ class Tools:
     def tool_list_statement_lines(self, only_unresolved: bool) -> dict:
         lines = self._lines()
         current: dict[str, list] = {}
-        for tid, kind, doc, status in self.conn.execute(
-                """SELECT transaction_id::text, kind, document_id::text, status FROM matches
-                   WHERE user_id = %s AND status <> 'rejected'""", (self.user,)):
-            current.setdefault(tid, []).append(
-                {"kind": kind, "document_id": doc, "status": status})
+        rejected: dict[str, list] = {}
+        for tid, kind, doc, status, note in self.conn.execute(
+                """SELECT transaction_id::text, kind, document_id::text, status, note
+                   FROM matches WHERE user_id = %s ORDER BY created_at""", (self.user,)):
+            if status == "rejected":
+                rejected.setdefault(tid, []).append(
+                    {"kind": kind, "document_id": doc, "persons_note": note})
+            else:
+                current.setdefault(tid, []).append(
+                    {"kind": kind, "document_id": doc, "status": status})
         out = []
         for line in lines.values():
             done = current.get(line["id"])
             if only_unresolved and done:
                 continue
-            out.append({**line, "recorded": done})
+            row = {**line, "recorded": done}
+            if line["id"] in rejected:
+                row["rejected_by_person"] = rejected[line["id"]]
+            out.append(row)
         return {"count": len(out), "lines": out}
 
     def tool_find_documents(self, text: str | None, amount: float | None,
@@ -163,8 +176,6 @@ class Tools:
             raise ToolError("confidence must be between 0 and 1")
         if not reason.strip():
             raise ToolError("give a reason a person can check")
-        if self._has_reviewed(transaction_id):
-            raise ToolError("a person already confirmed this line; leave it")
 
         pays = [a for a in allocations if a.get("applies_to_invoice_id") is None]
         credits = [a for a in allocations if a.get("applies_to_invoice_id") is not None]
@@ -177,14 +188,25 @@ class Tools:
             if other is None or other["account"] == line["account"]:
                 raise ToolError("a transfer needs related_transaction_id: the matching line "
                                 "on the user's other account")
-            if self._has_reviewed(other["id"]):
-                raise ToolError("a person already confirmed the related line; leave it")
         elif related_transaction_id:
             raise ToolError("related_transaction_id is only for transfers")
 
+        ids = [transaction_id] + ([related_transaction_id] if kind == "transfer" else [])
         with self.conn.transaction():
+            # Lock the lines first, as the review API does, so a person's
+            # decision and this one can't interleave; then check for one.
+            self.conn.execute(
+                "SELECT 1 FROM transactions WHERE user_id = %s AND id = ANY(%s) "
+                "ORDER BY id FOR UPDATE", (self.user, ids))
+            for tid in ids:
+                if self._has_reviewed(tid):
+                    raise ToolError("a person already confirmed this line"
+                                    + (" (or its transfer partner)" if len(ids) > 1 else "")
+                                    + "; leave it")
+            if kind in NO_DOC_KINDS and self._rejected_kind(transaction_id, kind):
+                raise ToolError(f"a person rejected {kind} for this line; see rejected_by_person "
+                                "in list_statement_lines for their note")
             # Replace what the agent said before about this line (idempotent).
-            ids = [transaction_id] + ([related_transaction_id] if kind == "transfer" else [])
             self.conn.execute(
                 "DELETE FROM matches WHERE user_id = %s AND status = 'proposed' "
                 "AND transaction_id = ANY(%s)", (self.user, ids))
@@ -215,6 +237,12 @@ class Tools:
         if kind not in FLAG_KINDS:
             raise ToolError(f"kind must be one of {FLAG_KINDS}")
         with self.conn.transaction():
+            dismissed = self.conn.execute(
+                "SELECT note FROM document_flags WHERE user_id = %s AND document_id = %s "
+                "AND kind = %s AND status = 'dismissed'", (self.user, document_id, kind)).fetchone()
+            if dismissed:
+                return {"skipped": "a person already looked at this and dismissed it",
+                        "persons_note": dismissed[0]}
             self.conn.execute(
                 "DELETE FROM document_flags WHERE user_id = %s AND document_id = %s AND kind = %s",
                 (self.user, document_id, kind))
@@ -316,6 +344,12 @@ class Tools:
         return bool(self.conn.execute(
             "SELECT 1 FROM matches WHERE user_id = %s AND transaction_id = %s "
             "AND status = 'confirmed'", (self.user, transaction_id)).fetchone())
+
+    def _rejected_kind(self, transaction_id: str, kind: str) -> bool:
+        return bool(self.conn.execute(
+            "SELECT 1 FROM matches WHERE user_id = %s AND transaction_id = %s "
+            "AND kind = %s AND document_id IS NULL AND status = 'rejected'",
+            (self.user, transaction_id, kind)).fetchone())
 
     def _rejected(self, transaction_id: str, document_id: str) -> bool:
         return bool(self.conn.execute(

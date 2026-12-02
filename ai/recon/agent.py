@@ -163,7 +163,9 @@ def _start_run(conn: psycopg.Connection, user_id: str, model: str) -> str:
     with conn.transaction():
         conn.execute("DELETE FROM matches WHERE user_id = %s AND status = 'proposed'",
                      (user_id,))
-        conn.execute("DELETE FROM document_flags WHERE user_id = %s", (user_id,))
+        # Dismissed flags stay: a person decided about them.
+        conn.execute("DELETE FROM document_flags WHERE user_id = %s AND status = 'open'",
+                     (user_id,))
         return conn.execute(
             "INSERT INTO recon_runs (user_id, model, prompt_version) VALUES (%s, %s, %s) "
             "RETURNING id::text", (user_id, model, PROMPT_VERSION)).fetchone()[0]

@@ -16,6 +16,7 @@ import (
 	"github.com/Amenacliff/recon/platform/internal/db"
 	"github.com/Amenacliff/recon/platform/internal/documents"
 	"github.com/Amenacliff/recon/platform/internal/httpx"
+	"github.com/Amenacliff/recon/platform/internal/reconciliation"
 	"github.com/Amenacliff/recon/platform/internal/storage"
 )
 
@@ -58,6 +59,9 @@ func run() error {
 		storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseSecretKey, cfg.StorageBucket),
 	)
 	documents.NewHandler(docSvc).Register(mux, authHandler.RequireAuth)
+
+	reviewSvc := reconciliation.NewService(reconciliation.NewPGStore(pool))
+	reconciliation.NewHandler(reviewSvc).Register(mux, authHandler.RequireAuth)
 
 	srv := &http.Server{Addr: cfg.APIAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
