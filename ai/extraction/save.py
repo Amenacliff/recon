@@ -2,7 +2,8 @@
 
 Re-running the same model and prompt version on a document replaces its
 previous result (the delete cascades to line_items and transactions), so a
-job that runs twice leaves exactly one result.
+job that runs twice leaves exactly one result. A person's reconciliation
+decisions on a statement's lines are moved onto the new lines (decisions.py).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from decimal import Decimal
 import psycopg
 from psycopg.types.json import Jsonb
 
+from extraction import decisions
 from extraction.checks import Check, checks_as_dicts, confidence
 from extraction.llm import Usage
 from extraction.schemas import (
@@ -80,6 +82,7 @@ def save_extraction(
             "checks": checks_as_dicts(checks)}
 
     with conn.transaction():
+        saved = decisions.detach(conn, document_id)
         conn.execute(
             "DELETE FROM extractions WHERE document_id = %s AND model = %s AND prompt_version = %s",
             (document_id, model, prompt_version),
@@ -106,13 +109,17 @@ def save_extraction(
                      money(li.unit_price), money(li.amount)),
                 )
 
+        new_lines = []
         for t in _statement_lines(doc):
-            conn.execute(
+            txn_id = conn.execute(
                 """INSERT INTO transactions (extraction_id, user_id, txn_date, amount,
                        direction, counterparty_raw, narration)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id::text""",
                 (extraction_id, user_id, *t),
-            )
+            ).fetchone()[0]
+            date_, amount, direction, _counterparty, narration = t
+            new_lines.append(decisions.Line(txn_id, date_, amount, direction, narration))
+        decisions.reattach(conn, saved, new_lines)
 
         conn.execute(
             "UPDATE documents SET doc_type = %s, updated_at = now() WHERE id = %s",

@@ -32,13 +32,13 @@ extraction: ## Run the Python extraction service locally
 	cd ai && uv run uvicorn extraction.main:app --reload --port 8000
 
 migrate: ## Apply all pending migrations
-	$(GOOSE) up
+	@$(GOOSE) up
 
 migrate-down: ## Roll back the last migration
-	$(GOOSE) down
+	@$(GOOSE) down
 
 migrate-status: ## Show which migrations have run
-	$(GOOSE) status
+	@$(GOOSE) status
 
 migration: ## Create a new migration: make migration name=add_foo
 	cd platform && go tool goose -dir migrations -s create $(name) sql

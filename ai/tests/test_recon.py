@@ -141,6 +141,88 @@ def test_transfer_pairs_both_lines(conn, books):
     assert {x["id"] for x in unresolved["lines"]} == {ids["pay"], ids["fee"], ids["deposit"]}
 
 
+def fee(tools, ids, kind="bank_fee"):
+    return tools.call("record_match", {
+        "transaction_id": ids["fee"], "kind": kind, "allocations": [],
+        "related_transaction_id": None, "confidence": 0.9, "reason": "test"})
+
+
+def test_person_rejection_is_shown_and_respected(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert fee(tools, ids)["ok"]
+    conn.execute("UPDATE matches SET status = 'rejected', note = 'that is the card rental' "
+                 "WHERE transaction_id = %s", (ids["fee"],))
+
+    [line] = [x for x in tools.call("list_statement_lines", {"only_unresolved": True})["lines"]
+              if x["id"] == ids["fee"]]
+    assert line["recorded"] is None  # a rejection doesn't resolve the line
+    assert line["rejected_by_person"] == [
+        {"kind": "bank_fee", "document_id": None, "persons_note": "that is the card rental"}]
+
+    assert "rejected bank_fee" in fee(tools, ids)["error"]
+    assert fee(tools, ids, "missing_document")["ok"]  # something else is fine
+
+
+def transfer(tools, ids, a, b):
+    return tools.call("record_match", {
+        "transaction_id": ids[a], "kind": "transfer", "allocations": [],
+        "related_transaction_id": ids[b], "confidence": 0.9, "reason": "test"})
+
+
+def test_rejected_transfer_blocks_only_that_pairing(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    card = conn.execute("SELECT extraction_id FROM transactions WHERE id = %s",
+                        (ids["card_in"],)).fetchone()[0]
+    ids["card_in2"] = conn.execute(
+        """INSERT INTO transactions (extraction_id, user_id, txn_date, amount, direction,
+               narration) VALUES (%s, %s, '2026-03-11', 50, 'credit', 'PAYMENT')
+           RETURNING id::text""",
+        (card, user)).fetchone()[0]
+    assert transfer(tools, ids, "to_card", "card_in")["ok"]
+    conn.execute("UPDATE matches SET status = 'rejected', note = 'the other card payment' "
+                 "WHERE kind = 'transfer' AND user_id = %s", (user,))
+
+    assert "rejected this transfer pairing" in transfer(tools, ids, "to_card", "card_in")["error"]
+    assert "rejected this transfer pairing" in transfer(tools, ids, "card_in", "to_card")["error"]
+    assert transfer(tools, ids, "to_card", "card_in2")["ok"]
+
+
+def test_rerecording_a_line_drops_its_old_transfer_partner(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    assert transfer(tools, ids, "to_card", "card_in")["ok"]
+    # The agent changes its mind about the card line: the bank line's mirrored
+    # transfer row must go too, or it could later be confirmed on its own.
+    assert tools.call("record_match", {
+        "transaction_id": ids["card_in"], "kind": "income", "allocations": [],
+        "related_transaction_id": None, "confidence": 0.9, "reason": "refund"})["ok"]
+    assert conn.execute("SELECT count(*) FROM matches WHERE transaction_id = %s",
+                        (ids["to_card"],)).fetchone()[0] == 0
+
+
+def test_dismissed_flag_survives_runs_and_is_not_readded(conn, books):
+    from recon.agent import _start_run
+
+    user, ids = books
+    tools = Tools(conn, user)
+    flag = {"document_id": ids["inv"], "kind": "duplicate_document", "detail": "looks like A-1",
+            "related_document_id": None}
+    assert tools.call("flag_document", flag)["ok"]
+    conn.execute("UPDATE document_flags SET status = 'dismissed', note = 'two real invoices' "
+                 "WHERE document_id = %s", (ids["inv"],))
+
+    _start_run(conn, user, "m")  # a new run clears open flags only
+    out = tools.call("flag_document", flag)
+    assert out == {"skipped": "a person already looked at this and dismissed it",
+                   "persons_note": "two real invoices"}
+    assert conn.execute("SELECT status FROM document_flags WHERE user_id = %s",
+                        (user,)).fetchall() == [("dismissed",)]
+    # ...and a dismissed duplicate_document flag no longer hides the invoice.
+    assert [i["id"] for i in open_items(conn, user)] == [ids["inv"]]
+
+
 # --- the loop, with a scripted model --------------------------------------
 
 
