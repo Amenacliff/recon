@@ -12,6 +12,7 @@ setup: ## First-time setup: .env + deps
 	@test -f .env || cp .env.example .env
 	cd platform && go mod download
 	cd ai && uv sync
+	cd web && pnpm install
 
 up: ## Start the whole stack in Docker
 	$(COMPOSE) up -d --build
@@ -28,6 +29,12 @@ api: ## Run the Go API locally
 worker: ## Run the background job worker locally
 	cd ai && uv run python -m worker
 
+web: ## Run the web app locally (http://localhost:3000, talks to make api)
+	cd web && pnpm dev
+
+web-build: ## Build the web app into web/dist
+	cd web && pnpm build
+
 extraction: ## Run the Python extraction service locally
 	cd ai && uv run uvicorn extraction.main:app --reload --port 8000
 
@@ -43,13 +50,16 @@ migrate-status: ## Show which migrations have run
 migration: ## Create a new migration: make migration name=add_foo
 	cd platform && go tool goose -dir migrations -s create $(name) sql
 
-test: test-go test-py ## Run all tests
+test: test-go test-py test-web ## Run all tests
 
 test-go:
 	cd platform && go vet ./... && go test ./...
 
 test-py:
 	cd ai && uv run pytest -q
+
+test-web:
+	cd web && pnpm typecheck && pnpm lint && pnpm test
 
 lint: ## Lint Python
 	cd ai && uv run ruff check .

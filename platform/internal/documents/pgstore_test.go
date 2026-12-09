@@ -74,4 +74,49 @@ func TestPGStore(t *testing.T) {
 	if list, err := store.List(ctx, userID, 10); err != nil || len(list) != 1 {
 		t.Errorf("list = %d docs, %v", len(list), err)
 	}
+
+	if x, err := store.Extraction(ctx, doc.ID); err != nil || x != nil {
+		t.Errorf("extraction before extracting = %+v, %v", x, err)
+	}
+
+	// Two extractions: list, get and Extraction use the latest one.
+	var oldX, newX string
+	for i, vendor := range []string{"Old Vendor", "Acme Ltd"} {
+		id := &oldX
+		if i == 1 {
+			id = &newX
+		}
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO extractions (document_id, model, prompt_version, vendor_name, doc_date,
+			     total_amount, currency, reference_no, confidence, created_at)
+			 VALUES ($1::uuid, 'm', 'p' || $3::int, $2::text, '2026-03-04', 1204.50, 'GBP', 'INV-7', 0.9,
+			         now() + make_interval(secs => $3::int))
+			 RETURNING id::text`, doc.ID, vendor, i).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO line_items (extraction_id, line_no, description, quantity, unit_price, amount)
+		 VALUES ($1::uuid, 1, 'Hosting', 2, 602.25, 1204.50)`, newX); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO transactions (extraction_id, user_id, txn_date, amount, direction, narration)
+		 VALUES ($1::uuid, $2::uuid, '2026-03-05', 30, 'debit', 'Fee')`, newX, userID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.Get(ctx, userID, doc.ID)
+	if err != nil || got.Vendor == nil || *got.Vendor != "Acme Ltd" || *got.Total != "1204.5" ||
+		*got.DocDate != "2026-03-04" || *got.Currency != "GBP" || *got.ReferenceNo != "INV-7" || *got.Confidence != 0.9 {
+		t.Errorf("get with extraction = %+v, %v", got, err)
+	}
+	if list, err := store.List(ctx, userID, 10); err != nil || len(list) != 1 || *list[0].Vendor != "Acme Ltd" {
+		t.Errorf("list with extraction = %+v, %v", list, err)
+	}
+	x, err := store.Extraction(ctx, doc.ID)
+	if err != nil || x == nil || x.ID != newX || len(x.LineItems) != 1 || *x.LineItems[0].UnitPrice != "602.25" ||
+		len(x.Transactions) != 1 || x.Transactions[0].Amount != "-30" {
+		t.Errorf("extraction = %+v, %v", x, err)
+	}
 }

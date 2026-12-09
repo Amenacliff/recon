@@ -308,6 +308,10 @@ func TestPGStoreRejectAndReset(t *testing.T) {
 	if n := f.queuedReconcileJobs(t); n != 1 {
 		t.Errorf("queued reconcile jobs = %d, want 1 (debounced)", n)
 	}
+	if v, err := store.View(ctx, f.user); err != nil || v.NextRunAt == nil ||
+		time.Until(*v.NextRunAt) < 30*time.Second || time.Until(*v.NextRunAt) > 2*time.Minute {
+		t.Errorf("next_run_at = %v, %v; want about a minute from now", v.NextRunAt, err)
+	}
 
 	// Undo: a rejection is removed, a confirmation goes back to proposed.
 	if _, err := store.Confirm(ctx, f.user, []string{f.m1}); err != nil {

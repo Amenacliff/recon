@@ -30,9 +30,13 @@ type memStore struct {
 	mu   sync.Mutex
 	docs []Document
 	jobs map[string]int // document id -> number of jobs
+
+	extractions map[string]*Extraction
 }
 
-func newMemStore() *memStore { return &memStore{jobs: map[string]int{}} }
+func newMemStore() *memStore {
+	return &memStore{jobs: map[string]int{}, extractions: map[string]*Extraction{}}
+}
 
 func (m *memStore) FindByHash(_ context.Context, userID, hash string) (Document, error) {
 	m.mu.Lock()
@@ -87,6 +91,10 @@ func (m *memStore) List(_ context.Context, userID string, limit int) ([]Document
 	return out, nil
 }
 
+func (m *memStore) Extraction(_ context.Context, documentID string) (*Extraction, error) {
+	return m.extractions[documentID], nil
+}
+
 type memStorage struct {
 	mu      sync.Mutex
 	objects map[string][]byte
@@ -113,6 +121,13 @@ func (m *memStorage) Upload(_ context.Context, key, contentType string, body io.
 	defer m.mu.Unlock()
 	m.objects[key], m.types[key] = b, contentType
 	return nil
+}
+
+func (m *memStorage) SignedURL(_ context.Context, key string, ttl time.Duration) (string, error) {
+	if m.fail != nil {
+		return "", m.fail
+	}
+	return fmt.Sprintf("https://storage.test/%s?ttl=%d", key, int(ttl.Seconds())), nil
 }
 
 // --- tests ---

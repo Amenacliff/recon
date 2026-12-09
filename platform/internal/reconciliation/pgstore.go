@@ -171,7 +171,10 @@ func (s *PGStore) View(ctx context.Context, userID string) (View, error) {
 			if v.Flags, err = loadFlags(ctx, tx, userID); err != nil {
 				return err
 			}
-			v.LastRun, err = lastRun(ctx, tx, userID)
+			if v.LastRun, err = lastRun(ctx, tx, userID); err != nil {
+				return err
+			}
+			v.NextRunAt, err = nextRun(ctx, tx, userID)
 			return err
 		})
 	return v, err
@@ -259,14 +262,27 @@ func lastRun(ctx context.Context, q querier, userID string) (*Run, error) {
 	var r Run
 	var cost *string
 	err := q.QueryRow(ctx,
-		`SELECT status, started_at, finished_at, trim_scale(cost_usd)::text, summary
+		`SELECT id::text, status, started_at, finished_at, trim_scale(cost_usd)::text, summary,
+		        turns, tool_calls
 		 FROM recon_runs WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1`, userID,
-	).Scan(&r.Status, &r.StartedAt, &r.FinishedAt, &cost, &r.Summary)
+	).Scan(&r.ID, &r.Status, &r.StartedAt, &r.FinishedAt, &cost, &r.Summary, &r.Turns, &r.ToolCalls)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	r.CostUSD = amount(cost)
 	return &r, err
+}
+
+func nextRun(ctx context.Context, q querier, userID string) (*time.Time, error) {
+	var at time.Time
+	err := q.QueryRow(ctx,
+		`SELECT run_after FROM jobs WHERE user_id = $1 AND kind = 'reconcile' AND status = 'queued'`,
+		userID).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	at = at.UTC()
+	return &at, err
 }
 
 // --- decisions ---------------------------------------------------------

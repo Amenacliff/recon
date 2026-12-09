@@ -27,6 +27,7 @@ func (h *Handler) Register(mux *http.ServeMux, requireAuth func(http.Handler) ht
 	mux.Handle("POST /v1/documents", requireAuth(http.HandlerFunc(h.upload)))
 	mux.Handle("GET /v1/documents", requireAuth(http.HandlerFunc(h.list)))
 	mux.Handle("GET /v1/documents/{id}", requireAuth(http.HandlerFunc(h.get)))
+	mux.Handle("GET /v1/documents/{id}/file", requireAuth(http.HandlerFunc(h.file)))
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
@@ -81,12 +82,23 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 
-	doc, err := h.svc.Get(r.Context(), user.ID, r.PathValue("id"))
+	doc, err := h.svc.Detail(r.Context(), user.ID, r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, doc)
+}
+
+func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+
+	f, err := h.svc.FileURL(r.Context(), user.ID, r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, f)
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {

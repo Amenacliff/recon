@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+/* Recon looks like a ledger: neutral graphite surfaces, ruled hairlines,
+   figures in mono, and one accent (teal) for the primary action, the
+   selection and what is confirmed. Proposed is amber, a flag is red,
+   unmatched stays grey. Nothing else gets a colour. */
+@theme {
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+  --text-lg: 18px;
+  --text-lg--line-height: 24px;
+  --text-title: 28px;
+  --text-title--line-height: 1.15;
+  --text-figure: 32px;
+  --text-figure--line-height: 1;
+
+  --color-canvas: #fafafa;
+  --color-surface: #ffffff;
+  --color-raised: #f4f4f5;
+  --color-line: rgb(23 23 23 / 0.08);
+  --color-ink: #171717;
+  --color-ink-soft: #525252;
+  --color-ink-faint: #737373;
+
+  --color-accent: oklch(0.5 0.085 186);
+  --color-accent-strong: oklch(0.42 0.08 188);
+  --color-accent-soft: oklch(0.965 0.018 186);
+
+  /* Confirmed is the accent. */
+  --color-ok: var(--color-accent);
+  --color-ok-soft: var(--color-accent-soft);
+  --color-wait: oklch(0.7 0.13 70);
+  --color-wait-ink: oklch(0.52 0.11 65);
+  --color-wait-soft: oklch(0.975 0.03 85);
+  --color-open: #a3a3a3;
+  --color-open-soft: #f4f4f5;
+  --color-flag: #dc2626;
+  --color-flag-soft: #fef2f2;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-land: land 1.2s var(--ease-out);
+  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --animate-fade-in: fade-in 160ms var(--ease-out);
+  --animate-slide-in: slide-in 220ms var(--ease-out);
+
+  @keyframes land {
+    0% { background-color: var(--color-accent-soft); }
+    100% { background-color: transparent; }
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    @apply bg-canvas text-ink font-sans text-base;
+  }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+  ::selection { @apply bg-accent-soft; }
+}
+
+/* Figures: amounts, dates, references. */
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}

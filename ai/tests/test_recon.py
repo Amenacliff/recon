@@ -317,3 +317,69 @@ def test_failed_run_is_recorded_then_raised(conn, books):
         run_agent(conn, user, model="gpt-6-luna", client=BrokenModel())
     assert conn.execute("SELECT status, summary FROM recon_runs WHERE user_id = %s",
                         (user,)).fetchone() == ("failed", "TimeoutError: slow")
+
+
+# --- the live feed -------------------------------------------------------
+
+
+def test_agent_steps_reach_the_live_feed(conn, books):
+    """Each tool call sends one readable step on recon_events, for the web app."""
+    user, ids = books
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], autocommit=True) as listener:
+        listener.execute("LISTEN recon_events")
+        model = ScriptedModel([
+            [call("find_documents", text="acme", amount=120, doc_type=None)],
+            [call("record_match", transaction_id=ids["pay"], kind="payment",
+                  allocations=[alloc(ids["inv"], 100), alloc(ids["cn"], 20, ids["inv"])],
+                  related_transaction_id=None, confidence=0.95, reason="A-1 less CN-1"),
+             no_doc(ids["fee"], "bank_fee"), no_doc(ids["deposit"], "income"),
+             no_doc(ids["to_card"], "transfer", ids["card_in"])],
+            [call("flag_document", document_id=ids["slip"], kind="not_a_financial_document",
+                  detail="A packing slip.", related_document_id=None)],
+            [call("finish", summary="all done")],
+        ])
+        r = run_agent(conn, user, model="gpt-6-luna", client=model)
+        steps = []
+        for n in listener.notifies(timeout=1, stop_after=200):
+            p = json.loads(n.payload)
+            assert p["user_id"] == user
+            if p["type"] == "agent_step":
+                steps.append(p)
+
+    assert all(s["run_id"] == r.run_id for s in steps)
+    summaries = [s["summary"] for s in steps]
+    assert summaries[0] == "Searched documents “acme” near 120.00: 1 found"
+    assert summaries[1] == ("Proposed payment for 10 Mar ACME SUPPLIES −100.00 → invoice A-1, "
+                            "credit note CN-1 (95%)")
+    assert steps[1]["line_id"] == ids["pay"]
+    assert steps[1]["document_ids"] == [ids["inv"], ids["cn"]]
+    assert "transfer between accounts for 10 Mar VISA PAYMENT −50.00 → 10 Mar PAYMENT " \
+           "THANK YOU 50.00" in summaries[4]
+    assert summaries[5] == "Flagged a document: not a financial document. A packing slip."
+    assert summaries[6] == "Finished. all done"
+    assert len(steps) == 7
+
+
+def test_a_broken_feed_does_not_break_the_run(conn, books, monkeypatch):
+    user, ids = books
+
+    def boom(*a, **k):
+        raise RuntimeError("feed down")
+
+    monkeypatch.setattr("recon.live.describe_step", boom)
+    r = run_agent(conn, user, model="gpt-6-luna",
+                  client=ScriptedModel([[no_doc(ids["fee"], "bank_fee")],
+                                        [call("finish", summary="x")], []]))
+    assert r.status == "finished"  # the loop went on despite the feed
+    assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
+                        (user,)).fetchone()[0] == 1
+
+
+def test_notify_step_never_raises():
+    from recon.live import notify_step
+
+    class Closed:
+        def execute(self, *a):
+            raise psycopg.OperationalError("connection is closed")
+
+    notify_step(Closed(), "u", "r", {"tool": "x", "summary": "y"})  # no exception

@@ -12,6 +12,7 @@ The ingestion design is on the [whiteboard](https://claude.ai/artifact/H6R7UHA2T
 ```
 platform/   Go: API, workers, LLM gateway, MCP server, Temporal workflows, integrations
 ai/         Python: extraction, RAG, agents, voice, training
+web/        TypeScript: the web app (Vite + React)
 evals/      golden sets, graders, reports
 serving/    vLLM configs and benchmarks
 infra/      Docker Compose, Terraform
@@ -36,7 +37,8 @@ curl localhost:8000/healthz
 make test
 ```
 
-Or run the pieces locally: `make api` and `make worker` in two terminals.
+Or run the pieces locally: `make api`, `make worker` and `make web` in three terminals,
+then open http://localhost:3000. The web app needs Node 22+ and pnpm.
 
 ## How a document flows
 
@@ -48,6 +50,11 @@ POST /v1/documents → Supabase Storage + extract job
   → reconciliation agent works through the statement lines with its tools
                                                   → matches (proposed), document_flags
 ```
+
+The web app (`web/`, Vite + React) shows all of it: an overview of where the books stand, a
+review screen, and the documents with what Recon read from each. Changes stream in live
+(`GET /v1/events`, Server-Sent Events fed by Postgres `NOTIFY`), including each step the agent
+takes while it runs.
 
 A person then reviews the agent's work (`/v1/reconciliation`): confirm lines (one or many),
 reject with a note the agent reads on its next run, match a line by hand, undo, and dismiss

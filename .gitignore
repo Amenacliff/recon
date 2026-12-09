@@ -24,6 +24,10 @@ evals/reports/
 .idea/
 .vscode/
 
+# Web
+/web/node_modules/
+/web/dist/
+
 # Terraform
 .terraform/
 *.tfstate*

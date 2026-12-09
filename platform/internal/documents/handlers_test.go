@@ -119,3 +119,44 @@ func TestHTTPUploadErrors(t *testing.T) {
 		t.Errorf("unsupported type = %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestHTTPDetailAndFile(t *testing.T) {
+	store, storage := newMemStore(), newMemStorage()
+	mux := http.NewServeMux()
+	NewHandler(NewService(store, storage)).Register(mux, fakeAuth)
+
+	body, ct := multipartBody(t, "files", part{"march.pdf", pdfBytes})
+	rec := send(mux, "POST", "/v1/documents", "user-1", body, ct)
+	var up struct{ Documents []UploadResult }
+	if err := json.Unmarshal(rec.Body.Bytes(), &up); err != nil || len(up.Documents) != 1 {
+		t.Fatalf("upload body %s: %v", rec.Body, err)
+	}
+	id := up.Documents[0].ID
+
+	// Before extraction, the detail has a null extraction.
+	rec = send(mux, "GET", "/v1/documents/"+id, "user-1", nil, "")
+	if !bytes.Contains(rec.Body.Bytes(), []byte(`"extraction":null`)) {
+		t.Errorf("detail before extraction = %s", rec.Body)
+	}
+
+	amount := json.Number("-12.5")
+	store.extractions[id] = &Extraction{ID: "x1", Model: "m", Data: json.RawMessage(`{}`),
+		LineItems:    []LineItem{{LineNo: 1, Amount: &amount}},
+		Transactions: []Transaction{{ID: "t1", Date: "2026-03-01", Amount: amount}}}
+	rec = send(mux, "GET", "/v1/documents/"+id, "user-1", nil, "")
+	var d Detail
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || d.Extraction == nil ||
+		len(d.Extraction.LineItems) != 1 || d.Extraction.Transactions[0].Amount != "-12.5" {
+		t.Errorf("detail = %s (%v)", rec.Body, err)
+	}
+
+	rec = send(mux, "GET", "/v1/documents/"+id+"/file", "user-1", nil, "")
+	var f FileURL
+	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil || rec.Code != 200 ||
+		f.URL != "https://storage.test/"+store.docs[0].StorageKey+"?ttl=300" || f.ExpiresAt.IsZero() {
+		t.Errorf("file = %d %s", rec.Code, rec.Body)
+	}
+	if rec = send(mux, "GET", "/v1/documents/"+id+"/file", "user-2", nil, ""); rec.Code != http.StatusNotFound {
+		t.Errorf("someone else's file = %d, want 404", rec.Code)
+	}
+}

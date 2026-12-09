@@ -2,7 +2,9 @@
 package storage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -53,6 +55,37 @@ func (s *Supabase) Upload(ctx context.Context, key, contentType string, body io.
 		return fmt.Errorf("storage upload %s: %s: %s", key, resp.Status, strings.TrimSpace(string(msg)))
 	}
 	return nil
+}
+
+// SignedURL returns a link to key that works for ttl, for showing a file
+// to its owner without exposing the secret key.
+func (s *Supabase) SignedURL(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	body, _ := json.Marshal(map[string]int{"expiresIn": int(ttl.Seconds())})
+	signURL := strings.Replace(s.objectURL(key), "/storage/v1/object/", "/storage/v1/object/sign/", 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, signURL, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	s.authorize(req)
+
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("storage sign %s: %w", key, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return "", fmt.Errorf("storage sign %s: %s: %s", key, resp.Status, strings.TrimSpace(string(msg)))
+	}
+	var out struct {
+		SignedURL string `json:"signedURL"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil || out.SignedURL == "" {
+		return "", fmt.Errorf("storage sign %s: unexpected response", key)
+	}
+	// The API answers with a path relative to /storage/v1.
+	return s.baseURL + "/storage/v1" + out.SignedURL, nil
 }
 
 func (s *Supabase) objectURL(key string) string {

@@ -15,6 +15,7 @@ import (
 	"github.com/Amenacliff/recon/platform/internal/config"
 	"github.com/Amenacliff/recon/platform/internal/db"
 	"github.com/Amenacliff/recon/platform/internal/documents"
+	"github.com/Amenacliff/recon/platform/internal/events"
 	"github.com/Amenacliff/recon/platform/internal/httpx"
 	"github.com/Amenacliff/recon/platform/internal/reconciliation"
 	"github.com/Amenacliff/recon/platform/internal/storage"
@@ -63,7 +64,13 @@ func run() error {
 	reviewSvc := reconciliation.NewService(reconciliation.NewPGStore(pool))
 	reconciliation.NewHandler(reviewSvc).Register(mux, authHandler.RequireAuth)
 
+	// Live updates: one LISTEN connection, fanned out to each user's tabs.
+	hub := events.NewHub()
+	go events.NewListener(cfg.DatabaseURL, hub).Run(ctx)
+	events.NewHandler(hub).Register(mux, authHandler.RequireAuth)
+
 	srv := &http.Server{Addr: cfg.APIAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv.RegisterOnShutdown(hub.CloseAll)
 
 	errCh := make(chan error, 1)
 	go func() {

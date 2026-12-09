@@ -23,6 +23,7 @@ import psycopg
 from openai import OpenAI
 
 from extraction.llm import estimate_cost
+from recon import live
 from recon.prompts import INSTRUCTIONS, PROMPT_VERSION
 from recon.tools import SCHEMAS, Tools, as_json
 
@@ -134,13 +135,29 @@ class Agent:
 
     def _run_tool(self, call) -> dict:
         self.usage.tool_calls += 1
+        args: dict = {}
         try:
-            output = self.tools.call(call.name, json.loads(call.arguments))
+            args = json.loads(call.arguments)
+            output = self.tools.call(call.name, args)
         except json.JSONDecodeError:
             output = {"error": "arguments were not valid JSON"}
         log.debug("%s(%s) -> %s", call.name, call.arguments[:200], str(output)[:200])
+        self._tell_the_web_app(call.name, args, output)
         return {"type": "function_call_output", "call_id": call.call_id,
                 "output": as_json(output)}
+
+    def _tell_the_web_app(self, name: str, args: dict, output: dict) -> None:
+        """One line in the web app's live feed. Failures are logged, never raised."""
+        try:
+            t = self.tools
+            lines = t._lines() if name == "record_match" else {}
+            docs = t._docs() if name in ("record_match", "get_document", "flag_document") else {}
+            step = live.describe_step(name, args if isinstance(args, dict) else {}, output,
+                                      lines, docs)
+        except Exception:
+            log.warning("could not describe step %s", name, exc_info=True)
+            step = {"tool": name, "summary": name.replace("_", " ")}
+        live.notify_step(self.tools.conn, self.tools.user, self.tools.run_id, step)
 
 
 # --- the run's bookkeeping -------------------------------------------------

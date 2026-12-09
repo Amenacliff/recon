@@ -58,6 +58,8 @@ type View struct {
 	OpenInvoices []OpenInvoice `json:"open_invoices"`
 	Flags        []Flag        `json:"flags"`
 	LastRun      *Run          `json:"last_run"`
+	// NextRunAt is when the queued agent run starts, if one is queued.
+	NextRunAt *time.Time `json:"next_run_at"`
 }
 
 type Summary struct {
@@ -140,11 +142,14 @@ type Flag struct {
 
 // Run is the agent's most recent run for the user.
 type Run struct {
+	ID         string     `json:"id"`
 	Status     string     `json:"status"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	CostUSD    Amount     `json:"cost_usd"`
 	Summary    *string    `json:"summary"`
+	Turns      int        `json:"turns"`
+	ToolCalls  int        `json:"tool_calls"`
 }
 
 // ManualMatch is a person's own decision for a line. It is stored confirmed.

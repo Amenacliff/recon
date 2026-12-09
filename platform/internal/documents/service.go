@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -51,10 +52,11 @@ func (e *FileError) Error() string { return e.Filename + ": " + e.Message }
 type Service struct {
 	store   Store
 	storage ObjectStorage
+	now     func() time.Time
 }
 
 func NewService(store Store, storage ObjectStorage) *Service {
-	return &Service{store: store, storage: storage}
+	return &Service{store: store, storage: storage, now: time.Now}
 }
 
 type checkedFile struct {
@@ -138,6 +140,33 @@ func (s *Service) Get(ctx context.Context, userID, id string) (Document, error) 
 		return Document{}, ErrNotFound
 	}
 	return s.store.Get(ctx, userID, id)
+}
+
+// fileURLTTL is how long a link to an original file works.
+const fileURLTTL = 5 * time.Minute
+
+// Detail returns one of the user's documents with its latest extraction.
+func (s *Service) Detail(ctx context.Context, userID, id string) (Detail, error) {
+	doc, err := s.Get(ctx, userID, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	x, err := s.store.Extraction(ctx, doc.ID)
+	return Detail{Document: doc, Extraction: x}, err
+}
+
+// FileURL returns a short-lived link to one of the user's original files.
+func (s *Service) FileURL(ctx context.Context, userID, id string) (FileURL, error) {
+	doc, err := s.Get(ctx, userID, id) // ownership check first
+	if err != nil {
+		return FileURL{}, err
+	}
+	expires := s.now().Add(fileURLTTL)
+	url, err := s.storage.SignedURL(ctx, doc.StorageKey, fileURLTTL)
+	if err != nil {
+		return FileURL{}, err
+	}
+	return FileURL{URL: url, ExpiresAt: expires.UTC()}, nil
 }
 
 func (s *Service) List(ctx context.Context, userID string, limit int) ([]Document, error) {
