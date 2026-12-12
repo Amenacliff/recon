@@ -35,6 +35,12 @@ web: ## Run the web app locally (http://localhost:3000, talks to make api)
 web-build: ## Build the web app into web/dist
 	cd web && pnpm build
 
+ask: ## Run the Ask service locally (127.0.0.1:8001; make api forwards /v1/ask to it)
+	cd ai && uv run uvicorn rag.service:app --host 127.0.0.1 --port 8001
+
+index: ## Make documents searchable for Ask: make index ARGS="--all" or ARGS="--user <id>"
+	cd ai && uv run python -m rag.index $(ARGS)
+
 extraction: ## Run the Python extraction service locally
 	cd ai && uv run uvicorn extraction.main:app --reload --port 8000
 
@@ -72,3 +78,6 @@ recon: ## Run the reconciliation agent (every user, or ARGS="--user <id>"); cost
 
 eval-recon: ## Score reconciliation against the labelled set; ARGS="--run" runs the agent first
 	uv run --project ai python evals/run_recon_eval.py $(ARGS)
+
+eval-ask: ## Score Ask: retrieval, SQL and answers; ARGS="--only retrieval" for one part (costs cents)
+	uv run --project ai python evals/run_ask_eval.py $(ARGS)

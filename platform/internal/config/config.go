@@ -8,6 +8,8 @@ type Config struct {
 	DatabaseURL   string
 	RedisURL      string
 	ExtractionURL string
+	AskURL        string // the Python ask service (ai/rag/service.py)
+	InternalToken string // shared with the ask service; it refuses requests without it
 	AppBaseURL    string // the web app; password reset links point here
 
 	SupabaseURL       string
@@ -21,6 +23,8 @@ func Load() Config {
 		DatabaseURL:   env("DATABASE_URL", ""),
 		RedisURL:      env("REDIS_URL", ""),
 		ExtractionURL: env("EXTRACTION_URL", "http://localhost:8000"),
+		AskURL:        env("ASK_URL", "http://127.0.0.1:8001"),
+		InternalToken: env("INTERNAL_TOKEN", ""),
 		AppBaseURL:    env("APP_BASE_URL", "http://localhost:3000"),
 
 		SupabaseURL:       env("SUPABASE_URL", ""),

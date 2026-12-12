@@ -12,6 +12,7 @@ dependencies = [
     "openai>=3.61.0",
     "pillow>=13.0.0",
     "pillow-heif>=1.9.0",
+    "sqlglot>=30.39.0",
 ]
 
 [dependency-groups]

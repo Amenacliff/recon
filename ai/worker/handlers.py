@@ -16,6 +16,8 @@ from extraction.files import UnsupportedFile, to_input_parts
 from extraction.llm import Extractor, ModelRefused
 from extraction.prompts import PROMPT_VERSION
 from extraction.save import save_extraction
+from rag.embed import Embedder
+from rag.index import index_document
 from recon.agent import AgentBusy, RunResult
 from worker import queue
 from worker.queue import Job
@@ -35,6 +37,7 @@ class Deps:
     storage: Storage
     extractor: Extractor
     reconcile: Reconciler | None = None  # runs the agent for one user
+    embedder: Embedder | None = None  # makes documents searchable (Ask)
 
 
 class PermanentJobError(Exception):
@@ -93,9 +96,19 @@ def handle_extract(conn: psycopg.Connection, deps: Deps, job: Job) -> None:
         f"{llm.usage.cost_usd:.5f}" if llm.usage.cost_usd is not None else "?",
         llm.usage.latency_ms, f"FAILED {failed}" if failed else "passed",
     )
-    # A new document can explain (or add) statement lines: reconcile the user
-    # once their uploads go quiet.
+    # Make it searchable (its own job, so a failed embedding is retried alone),
+    # and since a new document can explain (or add) statement lines, reconcile
+    # the user once their uploads go quiet.
+    queue.enqueue_index(conn, job.document_id)
     queue.schedule_reconcile(conn, user_id)
+
+
+def handle_index(conn: psycopg.Connection, deps: Deps, job: Job) -> None:
+    """Chunk and embed a document's latest extraction for search."""
+    if deps.embedder is None:
+        raise PermanentJobError("this worker has no embedder configured")
+    n = index_document(conn, job.document_id, deps.embedder)
+    log.info("document %s: indexed %d chunks", job.document_id, n)
 
 
 def handle_reconcile(conn: psycopg.Connection, deps: Deps, job: Job) -> None:
@@ -139,4 +152,5 @@ Handler = Callable[[psycopg.Connection, Deps, Job], None]
 HANDLERS: dict[str, Handler] = {
     "extract": handle_extract,
     "reconcile": handle_reconcile,
+    "index": handle_index,
 }

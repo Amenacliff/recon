@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Amenacliff/recon/platform/internal/ask"
 	"github.com/Amenacliff/recon/platform/internal/auth"
 	"github.com/Amenacliff/recon/platform/internal/config"
 	"github.com/Amenacliff/recon/platform/internal/db"
@@ -65,6 +66,8 @@ func run() error {
 	reconciliation.NewHandler(reviewSvc).Register(mux, authHandler.RequireAuth)
 
 	// Live updates: one LISTEN connection, fanned out to each user's tabs.
+	ask.NewHandler(cfg.AskURL, cfg.InternalToken, 20).Register(mux, authHandler.RequireAuth)
+
 	hub := events.NewHub()
 	go events.NewListener(cfg.DatabaseURL, hub).Run(ctx)
 	events.NewHandler(hub).Register(mux, authHandler.RequireAuth)

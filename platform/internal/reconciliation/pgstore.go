@@ -37,7 +37,10 @@ type querier interface {
 
 // The statement lines and documents below are the same queries the agent uses
 // (_LINES and _DOCS in ai/recon/tools.py), so the review screen and the agent
-// always see the same lines and open balances. Change them together.
+// always see the same lines and open balances. Change them together. One
+// deliberate difference: while a run is going, the agent's _DOCS leaves out what
+// earlier runs proposed or flagged, so it decides again; this copy keeps
+// counting it, so the person still sees it until the run replaces it.
 
 // linesSQL: every line of the latest extraction of each of the user's statements.
 const linesSQL = `

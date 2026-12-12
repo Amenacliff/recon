@@ -20,7 +20,7 @@ import psycopg
 HEARTBEAT_SECONDS = 30
 # How long a running job's heartbeat may be quiet before its worker is presumed
 # dead and the job goes back to the queue.
-STALE_AFTER_MINUTES = {"extract": 10, "reconcile": 30}
+STALE_AFTER_MINUTES = {"extract": 10, "reconcile": 30}  # index jobs use extract's
 RECONCILE_DELAY_SECONDS = 60     # wait for uploads to go quiet...
 RECONCILE_MAX_WAIT_SECONDS = 600  # ...but never longer than this
 
@@ -28,7 +28,7 @@ RECONCILE_MAX_WAIT_SECONDS = 600  # ...but never longer than this
 @dataclass(frozen=True)
 class Job:
     id: str
-    document_id: str | None  # extract jobs
+    document_id: str | None  # extract and index jobs
     kind: str
     attempts: int  # including the current one
     max_attempts: int
@@ -61,7 +61,7 @@ def claim(conn: psycopg.Connection) -> Job | None:
         if row is None:
             return None
         job = Job(*row)
-        _set_document_status(conn, job.document_id, "extracting")
+        _set_document_status(conn, job, "extracting")
         return job
 
 
@@ -76,7 +76,7 @@ def complete(conn: psycopg.Connection, job: Job) -> bool:
     with conn.transaction():
         if not _update(conn, job, "status = 'done', finished_at = now(), last_error = NULL"):
             return False
-        _set_document_status(conn, job.document_id, "extracted")
+        _set_document_status(conn, job, "extracted")
         return True
 
 
@@ -89,14 +89,14 @@ def fail(conn: psycopg.Connection, job: Job, error: str, *, permanent: bool = Fa
         if permanent or job.attempts >= job.max_attempts:
             if _update(conn, job, "status = 'failed', finished_at = now(), last_error = %(error)s",
                        error=error):
-                _set_document_status(conn, job.document_id, "failed")
+                _set_document_status(conn, job, "failed")
             return False
         if _superseded(conn, job, error):
             return False
         if _update(conn, job, """status = 'queued', last_error = %(error)s,
                        run_after = now() + make_interval(secs => %(backoff)s)""",
                    error=error, backoff=backoff_seconds(job.attempts)):
-            _set_document_status(conn, job.document_id, "uploaded")
+            _set_document_status(conn, job, "uploaded")
         return True
 
 
@@ -108,7 +108,7 @@ def release(conn: psycopg.Connection, job: Job) -> None:
             return
         if _update(conn, job, """status = 'queued', attempts = greatest(attempts - 1, 0),
                        run_after = now()"""):
-            _set_document_status(conn, job.document_id, "uploaded")
+            _set_document_status(conn, job, "uploaded")
 
 
 def requeue_stale(conn: psycopg.Connection) -> int:
@@ -131,14 +131,20 @@ def requeue_stale(conn: psycopg.Connection) -> int:
                WHERE status = 'running'
                  AND coalesce(heartbeat_at, locked_at) < now() - make_interval(mins =>
                          CASE kind WHEN 'reconcile' THEN %(reconcile)s ELSE %(extract)s END)
-               RETURNING document_id::text, status""",
+               RETURNING document_id::text, status, kind""",
             STALE_AFTER_MINUTES,
         ).fetchall()
-        for document_id, status in rows:
-            _set_document_status(
-                conn, document_id, "failed" if status == "failed" else "uploaded"
-            )
+        for document_id, status, kind in rows:
+            if kind == "extract":
+                _set_document_status(
+                    conn, document_id, "failed" if status == "failed" else "uploaded"
+                )
         return len(rows)
+
+
+def enqueue_index(conn: psycopg.Connection, document_id: str) -> None:
+    """Make a document searchable once it's extracted."""
+    conn.execute("INSERT INTO jobs (kind, document_id) VALUES ('index', %s)", (document_id,))
 
 
 def schedule_reconcile(conn: psycopg.Connection, user_id: str) -> None:
@@ -188,9 +194,16 @@ def _ids(job: Job) -> dict:
     return {"id": job.id, "attempts": job.attempts}
 
 
-def _set_document_status(conn: psycopg.Connection, document_id: str | None,
+def _set_document_status(conn: psycopg.Connection, job_or_id: Job | str | None,
                          status: str) -> None:
-    if document_id is None:  # not a document job
+    """Only extract jobs move a document through uploaded → extracting →
+    extracted; an index job leaves its document's status alone."""
+    if isinstance(job_or_id, Job):
+        if job_or_id.kind != "extract":
+            return
+        job_or_id = job_or_id.document_id
+    document_id = job_or_id
+    if document_id is None:
         return
     conn.execute(
         "UPDATE documents SET status = %s, updated_at = now() WHERE id = %s",

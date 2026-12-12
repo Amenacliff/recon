@@ -12,6 +12,7 @@ agent can correct itself and try again.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -32,10 +33,19 @@ class ToolError(Exception):
 # platform/internal/reconciliation/pgstore.go), so the agent and the person
 # reviewing its work see the same lines and open balances. Change them together.
 
+# A proposed match an earlier run made (none outside a run, when since is NULL).
+EARLIER_PROPOSAL = ("status = 'proposed' AND created_at < "
+                    "coalesce(%(since)s::timestamptz, '-infinity')")
+
 # The latest extraction of each of the user's documents, with what is still
 # owed: total minus payments and credit notes applied (rejected matches and
 # duplicate payments don't count). Flags are the open ones: a person may have
 # dismissed others.
+#
+# %(since)s is the agent's run start (NULL outside a run). During a run, what
+# earlier runs proposed or flagged is left out, so the agent decides again;
+# the review API keeps showing it to the person until it is replaced, so its
+# copy has no such filter.
 _DOCS = """
 WITH latest AS (
     SELECT DISTINCT ON (d.id) d.id AS doc_id, e.*
@@ -45,14 +55,16 @@ WITH latest AS (
 ), applied AS (
     SELECT doc, sum(amount) AS amount FROM (
         SELECT document_id AS doc, amount FROM matches
-         WHERE user_id = %(user)s AND status <> 'rejected'
+         WHERE user_id = %(user)s AND status <> 'rejected' AND NOT (%(earlier)s)
            AND kind IN ('payment', 'partial_payment')
         UNION ALL  -- a credit note reduces the invoice it applies to...
         SELECT applied_to_document_id, amount FROM matches
-         WHERE user_id = %(user)s AND status <> 'rejected' AND kind = 'credit_applied'
+         WHERE user_id = %(user)s AND status <> 'rejected' AND NOT (%(earlier)s)
+           AND kind = 'credit_applied'
         UNION ALL  -- ...and is used up itself
         SELECT document_id, amount FROM matches
-         WHERE user_id = %(user)s AND status <> 'rejected' AND kind = 'credit_applied'
+         WHERE user_id = %(user)s AND status <> 'rejected' AND NOT (%(earlier)s)
+           AND kind = 'credit_applied'
     ) x GROUP BY doc
 )
 SELECT l.doc_id::text AS id, l.data->>'doc_type' AS type, l.vendor_name AS vendor,
@@ -62,9 +74,10 @@ SELECT l.doc_id::text AS id, l.data->>'doc_type' AS type, l.vendor_name AS vendo
        l.data->>'applies_to_invoice' AS applies_to_invoice,
        l.data->'checks' AS checks, l.data AS data,
        (SELECT coalesce(array_agg(f.kind), '{}') FROM document_flags f
-         WHERE f.document_id = l.doc_id AND f.status = 'open') AS flags
+         WHERE f.document_id = l.doc_id AND f.status = 'open'
+           AND f.created_at >= coalesce(%(since)s::timestamptz, '-infinity')) AS flags
 FROM latest l LEFT JOIN applied a ON a.doc = l.doc_id
-"""
+""".replace("%(earlier)s", EARLIER_PROPOSAL)
 
 _LINES = """
 WITH latest AS (
@@ -84,10 +97,14 @@ ORDER BY t.txn_date, t.id
 
 
 class Tools:
-    def __init__(self, conn: psycopg.Connection, user_id: str, run_id: str | None = None):
+    def __init__(self, conn: psycopg.Connection, user_id: str, run_id: str | None = None,
+                 since: datetime | None = None):
         self.conn = conn
         self.user = user_id
         self.run_id = run_id
+        # When this run started: what was proposed or flagged before it is the
+        # last run's work, shown to the person until this run replaces it.
+        self.since = since
         self.finished: str | None = None  # the summary, once finish succeeds
 
     def call(self, name: str, args: dict[str, Any]) -> dict:
@@ -107,12 +124,18 @@ class Tools:
         lines = self._lines()
         current: dict[str, list] = {}
         rejected: dict[str, list] = {}
-        for tid, kind, doc, status, note in self.conn.execute(
-                """SELECT transaction_id::text, kind, document_id::text, status, note
-                   FROM matches WHERE user_id = %s ORDER BY created_at""", (self.user,)):
+        earlier: dict[str, list] = {}
+        for tid, kind, doc, status, note, conf, reason, is_earlier in self.conn.execute(
+                f"""SELECT transaction_id::text, kind, document_id::text, status, note,
+                           confidence, reason, {EARLIER_PROPOSAL}
+                    FROM matches WHERE user_id = %(user)s ORDER BY created_at""",
+                {"user": self.user, "since": self.since}):
             if status == "rejected":
                 rejected.setdefault(tid, []).append(
                     {"kind": kind, "document_id": doc, "persons_note": note})
+            elif is_earlier:
+                earlier.setdefault(tid, []).append(
+                    {"kind": kind, "document_id": doc, "confidence": conf, "reason": reason})
             else:
                 current.setdefault(tid, []).append(
                     {"kind": kind, "document_id": doc, "status": status})
@@ -122,6 +145,8 @@ class Tools:
             if only_unresolved and done:
                 continue
             row = {**line, "recorded": done}
+            if line["id"] in earlier:
+                row["earlier_proposal"] = earlier[line["id"]]
             if line["id"] in rejected:
                 row["rejected_by_person"] = rejected[line["id"]]
             out.append(row)
@@ -218,6 +243,8 @@ class Tools:
                         OR (kind = 'transfer' AND related_transaction_id = ANY(%(ids)s)))""",
                 {"user": self.user, "ids": ids})
             rows = self._check_allocations(line, kind, pays, credits)
+            self._drop_earlier_claims({a["document_id"] for a in allocations}
+                                      | {a["applies_to_invoice_id"] for a in credits})
             if kind == "transfer":
                 rows = [(transaction_id, None, None, related_transaction_id, None),
                         (related_transaction_id, None, None, transaction_id, None)]
@@ -331,13 +358,29 @@ class Tools:
                             f"{line_amount}")
         return rows
 
+    def _drop_earlier_claims(self, doc_ids: set[str]) -> None:
+        """An earlier run's proposal on another line that uses one of these
+        documents is withdrawn, whole line and transfer partner, so two lines
+        never claim the same invoice. The agent decides that line again."""
+        if not doc_ids or self.since is None:
+            return
+        params = {"user": self.user, "since": self.since, "docs": sorted(doc_ids)}
+        self.conn.execute(
+            f"""DELETE FROM matches WHERE user_id = %(user)s AND {EARLIER_PROPOSAL}
+                AND transaction_id IN (
+                    SELECT transaction_id FROM matches
+                     WHERE user_id = %(user)s AND {EARLIER_PROPOSAL}
+                       AND (document_id = ANY(%(docs)s::uuid[])
+                            OR applied_to_document_id = ANY(%(docs)s::uuid[])))""",
+            params)
+
     def _lines(self) -> dict[str, dict]:
         cur = self.conn.execute(_LINES, {"user": self.user})
         names = [c.name for c in cur.description]
         return {r[0]: dict(zip(names, r, strict=True)) for r in cur}
 
     def _docs(self) -> dict[str, dict]:
-        cur = self.conn.execute(_DOCS, {"user": self.user})
+        cur = self.conn.execute(_DOCS, {"user": self.user, "since": self.since})
         names = [c.name for c in cur.description]
         return {r[0]: dict(zip(names, r, strict=True)) for r in cur}
 

@@ -37,8 +37,8 @@ curl localhost:8000/healthz
 make test
 ```
 
-Or run the pieces locally: `make api`, `make worker` and `make web` in three terminals,
-then open http://localhost:3000. The web app needs Node 22+ and pnpm.
+Or run the pieces locally: `make api`, `make worker`, `make ask` and `make web` in four
+terminals, then open http://localhost:3000. The web app needs Node 22+ and pnpm.
 
 ## How a document flows
 
@@ -60,6 +60,23 @@ A person then reviews the agent's work (`/v1/reconciliation`): confirm lines (on
 reject with a note the agent reads on its next run, match a line by hand, undo, and dismiss
 flags. Rejecting or undoing schedules another agent run. Confirmed decisions survive
 re-extracting a statement.
+
+## Ask your books
+
+The Ask page answers questions about the books, with sources (`POST /v1/ask`, streamed). The Go
+API forwards it to the Python ask service (`make ask`, `ai/rag/`), where a small agent picks:
+
+- `search_documents`: hybrid search over chunks of each document's extraction. It runs BM25
+  and pgvector embeddings, fuses them with reciprocal rank fusion, and has the model rerank
+  the result.
+- `query_ledger`: one read-only SQL query over the `ledger` views. The query is parsed and
+  allowlisted, then runs as role `recon_reader` in a READ ONLY transaction that can only
+  see the asker's rows.
+
+Each extracted document gets an `index` job that embeds its chunks. `make index ARGS="--all"`
+backfills existing ones. `make eval-ask` measures retrieval (hit@k and MRR per variant), SQL
+accuracy, and answer correctness and faithfulness against `evals/golden/*/questions.json`.
+Why it's built this way: `docs/adr/0001-hybrid-retrieval-and-text-to-sql.md`.
 
 - `make recon` runs the agent by hand; every run is logged in `recon_runs` with tokens and cost.
 - `make eval` scores extraction, `make eval-recon ARGS="--run"` scores reconciliation,

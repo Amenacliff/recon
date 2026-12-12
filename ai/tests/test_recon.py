@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from recon.agent import AgentBusy, run_agent
+from recon.agent import AgentBusy, _start_run, run_agent
 from recon.tools import SCHEMAS, Tools, open_items
 
 pytestmark = pytest.mark.skipif(
@@ -203,7 +203,6 @@ def test_rerecording_a_line_drops_its_old_transfer_partner(conn, books):
 
 
 def test_dismissed_flag_survives_runs_and_is_not_readded(conn, books):
-    from recon.agent import _start_run
 
     user, ids = books
     tools = Tools(conn, user)
@@ -213,8 +212,8 @@ def test_dismissed_flag_survives_runs_and_is_not_readded(conn, books):
     conn.execute("UPDATE document_flags SET status = 'dismissed', note = 'two real invoices' "
                  "WHERE document_id = %s", (ids["inv"],))
 
-    _start_run(conn, user, "m")  # a new run clears open flags only
-    out = tools.call("flag_document", flag)
+    run_id, since = _start_run(conn, user, "m")  # a new run, raising it again
+    out = Tools(conn, user, run_id, since).call("flag_document", flag)
     assert out == {"skipped": "a person already looked at this and dismissed it",
                    "persons_note": "two real invoices"}
     assert conn.execute("SELECT status FROM document_flags WHERE user_id = %s",
@@ -284,7 +283,23 @@ def test_agent_loop_records_and_finishes(conn, books):
                         (r.run_id,)).fetchone() == ("finished", 4, Decimal("0.000600"))
 
 
-def test_agent_stops_at_turn_limit_and_new_run_starts_fresh(conn, books, monkeypatch):
+def decide_every_line(ids, confidence=0.95):
+    """One turn of record_match calls that settles every line in books."""
+    return [call("record_match", transaction_id=ids["pay"], kind="payment",
+                 allocations=[alloc(ids["inv"], 100), alloc(ids["cn"], 20, ids["inv"])],
+                 related_transaction_id=None, confidence=confidence, reason="A-1 less CN-1"),
+            no_doc(ids["fee"], "bank_fee"), no_doc(ids["deposit"], "income"),
+            no_doc(ids["to_card"], "transfer", ids["card_in"])]
+
+
+def proposals(conn, user):
+    return conn.execute(
+        "SELECT t.narration, m.kind, m.run_id::text FROM matches m "
+        "JOIN transactions t ON t.id = m.transaction_id "
+        "WHERE m.user_id = %s ORDER BY t.narration, m.kind", (user,)).fetchall()
+
+
+def test_agent_stops_at_turn_limit_and_keeps_what_it_decided(conn, books, monkeypatch):
     user, ids = books
     monkeypatch.setattr("recon.agent.MAX_TURNS", 2)
     model = ScriptedModel([[no_doc(ids["fee"], "bank_fee")],
@@ -292,11 +307,85 @@ def test_agent_stops_at_turn_limit_and_new_run_starts_fresh(conn, books, monkeyp
     r = run_agent(conn, user, model="gpt-6-luna", client=model)
     assert r.status == "gave_up"
     assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
-                        (user,)).fetchone()[0] == 1  # kept what it decided
+                        (user,)).fetchone()[0] == 1
 
-    r = run_agent(conn, user, model="gpt-6-luna", client=ScriptedModel([[]]))
-    assert conn.execute("SELECT count(*) FROM matches WHERE user_id = %s",
-                        (user,)).fetchone()[0] == 0  # proposals cleared for a fresh run
+
+def test_rerun_keeps_earlier_proposals_until_each_line_is_decided(conn, books):
+    user, ids = books
+    first = run_agent(conn, user, model="gpt-6-luna", client=ScriptedModel(
+        [decide_every_line(ids), [call("finish", summary="done")]]))
+    before = proposals(conn, user)
+    assert len(before) == 6 and {r[2] for r in before} == {first.run_id}
+
+    # The next run starts: nothing is cleared, but every line is undecided
+    # for it and carries what the last run proposed.
+    model = ScriptedModel([
+        [call("list_statement_lines", only_unresolved=True)],
+        [call("finish", summary="nothing to do")],  # refused: earlier work isn't a decision
+        [no_doc(ids["fee"], "bank_fee")],
+        [],  # stops talking without finish
+    ])
+    second = run_agent(conn, user, model="gpt-6-luna", client=model)
+
+    listed = json.loads(model.sent[1][-1]["output"])
+    assert listed["count"] == 5
+    by_line = {line["id"]: line for line in listed["lines"]}
+    assert by_line[ids["fee"]]["earlier_proposal"][0]["kind"] == "bank_fee"
+    assert all(line["recorded"] is None for line in listed["lines"])
+    assert "still have nothing recorded" in model.sent[2][-1]["output"]
+
+    # Only the line it re-decided changed hands; the rest still show last run's
+    # proposals, because this run never had its finish accepted.
+    after = proposals(conn, user)
+    assert len(after) == 6
+    assert [r for r in after if r[2] == second.run_id] == [("MONTHLY FEE", "bank_fee",
+                                                           second.run_id)]
+
+
+def test_rerun_sees_earlier_payments_as_owed_and_withdraws_them_when_reused(conn, books):
+    user, ids = books
+    assert pay(Tools(conn, user), ids, [alloc(ids["inv"], 100),
+                                        alloc(ids["cn"], 20, ids["inv"])])["ok"]
+
+    run_id, since = _start_run(conn, user, "m")
+    tools = Tools(conn, user, run_id, since)
+    inv = tools.call("find_documents", {"text": "A-1", "amount": None, "doc_type": "invoice"})
+    assert inv["documents"][0]["open_balance"] == Decimal("120")  # last run's payment ignored
+    # The person still sees it paid until it's replaced.
+    assert Tools(conn, user)._docs()[ids["inv"]]["open_balance"] == Decimal("0")
+
+    # The agent now thinks the card payment line paid part of A-1 instead.
+    assert tools.call("record_match", {
+        "transaction_id": ids["to_card"], "kind": "partial_payment",
+        "allocations": [alloc(ids["inv"], 50)], "related_transaction_id": None,
+        "confidence": 0.7, "reason": "quotes A-1"})["ok"]
+    rows = conn.execute("SELECT transaction_id::text FROM matches WHERE user_id = %s",
+                        (user,)).fetchall()
+    assert rows == [(ids["to_card"],)]  # the earlier claim on A-1 (and its credit) is gone
+    assert Tools(conn, user)._docs()[ids["inv"]]["open_balance"] == Decimal("70")
+
+
+def test_finished_rerun_clears_flags_it_did_not_raise_again(conn, books):
+    user, ids = books
+    tools = Tools(conn, user)
+    for doc, kind in ((ids["slip"], "not_a_financial_document"), (ids["cn"], "other"),
+                      (ids["inv"], "total_mismatch")):
+        assert tools.call("flag_document", {"document_id": doc, "kind": kind, "detail": "x",
+                                            "related_document_id": None})["ok"]
+    conn.execute("UPDATE document_flags SET status = 'dismissed' WHERE document_id = %s",
+                 (ids["inv"],))
+
+    model = ScriptedModel([
+        [call("flag_document", document_id=ids["slip"], kind="not_a_financial_document",
+              detail="packing slip", related_document_id=None)],
+        decide_every_line(ids),
+        [call("finish", summary="done")],
+    ])
+    run_agent(conn, user, model="gpt-6-luna", client=model)
+    flags = conn.execute("SELECT kind, status, detail FROM document_flags WHERE user_id = %s "
+                         "ORDER BY kind", (user,)).fetchall()
+    assert flags == [("not_a_financial_document", "open", "packing slip"),
+                     ("total_mismatch", "dismissed", "x")]
 
 
 def test_one_run_per_user_at_a_time(conn, books):

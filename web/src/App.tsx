@@ -6,6 +6,7 @@ import { useAuth } from '@/auth/context'
 import { Layout } from '@/components/Layout'
 import { useLiveEvents } from '@/live/useLiveEvents'
 import { ForgotPassword, Login, ResetPassword, Signup } from '@/routes/auth/AuthPages'
+import { AskPage } from '@/routes/ask/AskPage'
 import { DocumentsPage } from '@/routes/documents/DocumentsPage'
 import { OverviewPage } from '@/routes/overview/OverviewPage'
 import { ReviewPage } from '@/routes/review/ReviewPage'
@@ -43,6 +44,7 @@ export function App() {
             <Route index element={<OverviewPage />} />
             <Route path="review" element={<ReviewPage />} />
             <Route path="documents" element={<DocumentsPage />} />
+            <Route path="ask" element={<AskPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

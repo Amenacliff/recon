@@ -5,8 +5,11 @@ in a loop, choosing which tool to call next, until it calls finish.
     Agent            the loop itself: ask the model, run its tool calls, repeat
     Usage            turns, tool calls and tokens, and what they cost
 
-Each run starts fresh: the previous run's proposed matches and all flags are
-cleared (what a person confirmed or rejected stays). Turns and cost are capped.
+Each run decides every line again, but the last run's proposals and open flags
+stay visible until it does: a line changes on screen only when this run records
+its new decision. Once finish is accepted, what the run didn't raise again is
+removed; a run that stopped early leaves it for the next one. What a person
+confirmed, rejected or dismissed is never touched. Turns and cost are capped.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 import psycopg
@@ -25,7 +29,7 @@ from openai import OpenAI
 from extraction.llm import estimate_cost
 from recon import live
 from recon.prompts import INSTRUCTIONS, PROMPT_VERSION
-from recon.tools import SCHEMAS, Tools, as_json
+from recon.tools import EARLIER_PROPOSAL, SCHEMAS, Tools, as_json
 
 log = logging.getLogger(__name__)
 
@@ -72,10 +76,12 @@ def run_agent(conn: psycopg.Connection, user_id: str, *, model: str,
     run that crashes halfway keeps the decisions it made. A failed run is
     recorded, then its error is raised so the caller can retry."""
     with _user_lock(conn, user_id):
-        run_id = _start_run(conn, user_id, model)
-        tools = Tools(conn, user_id, run_id)
+        run_id, started_at = _start_run(conn, user_id, model)
+        tools = Tools(conn, user_id, run_id, since=started_at)
         result = Agent(client or OpenAI(), tools, model, reasoning_effort).run(run_id)
-        _record_run(conn, result)
+        # Only a run whose finish was accepted has decided every line.
+        _record_run(conn, user_id, started_at, result,
+                    decided_all=tools.finished is not None)
     if result.error is not None:
         raise result.error
     return result
@@ -175,28 +181,36 @@ def _user_lock(conn: psycopg.Connection, user_id: str) -> Iterator[None]:
         conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (key,))
 
 
-def _start_run(conn: psycopg.Connection, user_id: str, model: str) -> str:
-    """Record the run and clear the last run's proposals, so it starts fresh."""
-    with conn.transaction():
-        conn.execute("DELETE FROM matches WHERE user_id = %s AND status = 'proposed'",
-                     (user_id,))
-        # Dismissed flags stay: a person decided about them.
-        conn.execute("DELETE FROM document_flags WHERE user_id = %s AND status = 'open'",
-                     (user_id,))
-        return conn.execute(
-            "INSERT INTO recon_runs (user_id, model, prompt_version) VALUES (%s, %s, %s) "
-            "RETURNING id::text", (user_id, model, PROMPT_VERSION)).fetchone()[0]
+def _start_run(conn: psycopg.Connection, user_id: str, model: str) -> tuple[str, datetime]:
+    """Record the run. Returns its id and start time: proposals and flags made
+    before then are the last run's, kept on screen until this run replaces them."""
+    row = conn.execute(
+        "INSERT INTO recon_runs (user_id, model, prompt_version) VALUES (%s, %s, %s) "
+        "RETURNING id::text, started_at", (user_id, model, PROMPT_VERSION)).fetchone()
+    return row[0], row[1]
 
 
-def _record_run(conn: psycopg.Connection, r: RunResult) -> None:
+def _record_run(conn: psycopg.Connection, user_id: str, since: datetime, r: RunResult,
+                *, decided_all: bool) -> None:
+    """Record how the run went. Once every line is decided, the last run's
+    leftovers go: open flags it didn't raise again and (as a safety net)
+    proposals it didn't replace. A run that stopped early keeps them."""
     u = r.usage
-    conn.execute(
-        """UPDATE recon_runs SET status = %s, summary = %s, turns = %s, tool_calls = %s,
-               input_tokens = %s, output_tokens = %s, cost_usd = %s, latency_ms = %s,
-               finished_at = now()
-           WHERE id = %s""",
-        (r.status, r.summary, u.turns, u.tool_calls, u.input_tokens, u.output_tokens,
-         u.cost_usd, r.latency_ms, r.run_id))
+    with conn.transaction():
+        if decided_all:
+            params = {"user": user_id, "since": since}
+            conn.execute(f"DELETE FROM matches WHERE user_id = %(user)s AND {EARLIER_PROPOSAL}",
+                         params)
+            # Dismissed flags stay: a person decided about them.
+            conn.execute("DELETE FROM document_flags WHERE user_id = %(user)s "
+                         "AND status = 'open' AND created_at < %(since)s", params)
+        conn.execute(
+            """UPDATE recon_runs SET status = %s, summary = %s, turns = %s, tool_calls = %s,
+                   input_tokens = %s, output_tokens = %s, cost_usd = %s, latency_ms = %s,
+                   finished_at = now()
+               WHERE id = %s""",
+            (r.status, r.summary, u.turns, u.tool_calls, u.input_tokens, u.output_tokens,
+             u.cost_usd, r.latency_ms, r.run_id))
 
 
 def _as_input(item) -> dict:

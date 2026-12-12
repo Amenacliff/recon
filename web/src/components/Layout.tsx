@@ -104,6 +104,7 @@ export function Layout() {
               Review
             </Tab>
             <Tab to="/documents">Documents</Tab>
+            <Tab to="/ask">Ask</Tab>
           </nav>
           <div className="ml-auto flex items-center gap-4">
             <LiveIndicator />

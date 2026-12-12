@@ -17,6 +17,7 @@ import psycopg
 from openai import OpenAI
 
 from extraction.llm import OpenAIExtractor
+from rag.embed import OpenAIEmbedder
 from recon.agent import run_agent
 from worker import queue
 from worker.handlers import CONFIG_ERRORS, HANDLERS, PERMANENT_ERRORS, Deps
@@ -114,6 +115,7 @@ def main() -> None:
                 reasoning_effort=os.environ.get("OPENAI_REASONING_EFFORT", "low"),
                 client=client,
             ),
+            embedder=OpenAIEmbedder(client=client),
             reconcile=partial(
                 run_agent,
                 model=recon_model,
